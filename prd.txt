@@ -1,0 +1,47 @@
+Phase 2: Building the World (The Environment)
+You need a <Canvas> to hold your 3D world.
+
+The Canvas: In your main Next.js page, wrap everything in an R3F <Canvas>.
+
+The Camera: Set the camera to a fixed position at the start of the alley. Set the fov (Field of View) to 120 to get that ultrawide peripheral vision you wanted.
+
+Lighting: Add an <ambientLight> so things aren't pitch black, and a <directionalLight> casting shadows to simulate moonlight or a streetlamp.
+
+The City: Simply import your generated City component and drop it into the Canvas.
+
+Phase 3: Loading and Positioning the Weapon
+In a standard FPS, the gun isn't actually in the world; it's attached to the camera so it always stays in your view.
+
+Camera Attachment: Group your Gun component inside the same mathematical space as your Camera.
+
+Placement: Offset the gun's position slightly to the right (X-axis), down (Y-axis), and forward (Z-axis) so it looks like you are holding it.
+
+Idle Sway: Use useFrame (R3F's animation loop) to add a tiny, continuous sine-wave motion to the gun's Y-axis to simulate the player breathing.
+
+Phase 4: The Zombie Horde
+This is where state management comes in. I highly recommend using Zustand (a tiny state manager) to track your enemies.
+
+The Spawner: Create a system that randomly picks one of your three zombie types and assigns it a starting position far down the alley (deep on the Z-axis).
+
+The Animations: The models you picked have animations. In your generated zombie components, use the R3F useAnimations hook. By default, trigger their "Walk" animation loop as soon as they mount.
+
+The Approach: Inside a useFrame hook on the zombie component, constantly decrease its Z-axis position so it walks toward the camera. If Z reaches 0 (the player's position), trigger the "Game Over" state.
+
+Phase 5: The Core Loop (Words, Typing, and Shooting)
+This binds the 2D UI to the 3D world.
+
+Loading the Dictionary: On game mount, fetch and parse your target .csv file containing your word lists. Load these into your Zustand store.
+
+Floating Words: Use the <Html> component from @react-three/drei. Attach this to the "head" bone of your zombie models. This renders standard HTML/CSS text that perfectly tracks the 3D model's movement. Give it a bold font and a dark background for contrast.
+
+Keystroke Tracking: Set up a global useEffect listening for keydown events.
+
+When a key is pressed, check your Zustand store to see if it matches the first letter of any approaching zombie's word.
+
+If it does, lock onto that zombie. Update the UI state to show the letter as a red strikethrough.
+
+Making the Gun Shoot: * Visual Muzzle Flash: When a correct key is pressed, briefly toggle a <PointLight> at the tip of the gun barrel.
+
+The Tracer (Bullet): Create a simple 3D cylinder (a glowing yellow/orange mesh). On keystroke, animate its position from the gun barrel directly to the targeted zombie's XYZ coordinates.
+
+The Kill: When the final letter is typed, change the zombie's animation from "Walk" to "Death," stop its forward movement, and fade it out after 2 seconds.

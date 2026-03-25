@@ -2,7 +2,6 @@
 
 import { useRef, useCallback } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import * as THREE from "three";
 import { useGameStore } from "../store/gameStore";
 import Zombie from "../components/Zombie";
 import DeathParticles from "../components/DeathParticles";
@@ -61,17 +60,13 @@ export default function ZombieSpawner() {
     spawnTimer.current -= delta;
 
     if (spawnTimer.current <= 0 && activeZombies < MAX_ZOMBIES) {
-      const forward = new THREE.Vector3(0, 0, -1);
-      forward.applyQuaternion(camera.quaternion);
-      forward.y = 0;
-      forward.normalize();
-
+      // Always spawn from straight ahead (-Z), regardless of where the player is looking
       const pPos: [number, number, number] = [
         camera.position.x,
         0,
         camera.position.z,
       ];
-      const pDir: [number, number, number] = [forward.x, 0, forward.z];
+      const pDir: [number, number, number] = [0, 0, -1];
 
       // Spawn boss when ~60% of regular zombies are spawned
       if (

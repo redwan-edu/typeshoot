@@ -1,42 +1,12 @@
 "use client";
 
-import { useRef, useMemo } from "react";
+import { useRef, useMemo, Suspense } from "react";
 import { useFrame } from "@react-three/fiber";
-import { Billboard, Text } from "@react-three/drei";
+import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { ZombieData, useGameStore } from "../store/gameStore";
-
-// ─── Zombie colors by type ───
-const COLORS = {
-  easy: {
-    skin: "#5a7a5a",
-    shirt: "#4a3a2a",
-    pants: "#2a2a3a",
-    eyes: "#ff3333",
-    eyeEmit: "#ff0000",
-  },
-  medium: {
-    skin: "#5a7a5a",
-    shirt: "#4a3a2a",
-    pants: "#2a2a3a",
-    eyes: "#ff6600",
-    eyeEmit: "#ff4400",
-  },
-  hard: {
-    skin: "#4a5a4a",
-    shirt: "#3a2a1a",
-    pants: "#1a1a2a",
-    eyes: "#ff0000",
-    eyeEmit: "#cc0000",
-  },
-  boss: {
-    skin: "#3a2020",
-    shirt: "#1a0a0a",
-    pants: "#0a0a1a",
-    eyes: "#ff00ff",
-    eyeEmit: "#cc00cc",
-  },
-};
+import { Model as ZombieGLB } from "./ZombieModel";
+import { Model as ZombieWalkGLB } from "./ZombieWalkModel";
 
 interface ZombieProps {
   data: ZombieData;
@@ -63,20 +33,16 @@ export default function Zombie({ data }: ZombieProps) {
     }
   }, [data.difficulty]);
 
-  const difficultyOutline = useMemo(() => {
-    switch (data.difficulty) {
-      case "easy":
-        return "#333333";
-      case "medium":
-        return "#553300";
-      case "hard":
-        return "#550000";
-      case "boss":
-        return "#550055";
+  // Stagger label height to avoid overlap when zombies cluster together.
+  // Hash the zombie id to pick one of several Y-offset tiers.
+  const labelYOffset = useMemo(() => {
+    let hash = 0;
+    for (let i = 0; i < data.id.length; i++) {
+      hash = (hash * 31 + data.id.charCodeAt(i)) | 0;
     }
-  }, [data.difficulty]);
-
-  const col = COLORS[data.difficulty];
+    const tiers = [17, 19, 21, 23]; // 4 height tiers
+    return tiers[Math.abs(hash) % tiers.length];
+  }, [data.id]);
 
   // Wobble animation
   const wobbleOffset = useMemo(() => Math.random() * Math.PI * 2, []);
@@ -94,13 +60,13 @@ export default function Zombie({ data }: ZombieProps) {
     const time = state.clock.elapsedTime;
 
     if (data.frozen) {
-      // Frozen: slight shiver instead of walk
+      // Frozen: slight shiver
       groupRef.current.rotation.z = Math.sin(time * 20 + wobbleOffset) * 0.015;
       groupRef.current.rotation.x = 0;
     } else {
-      // Walking wobble
-      groupRef.current.rotation.z = Math.sin(time * 3 + wobbleOffset) * 0.08;
-      groupRef.current.rotation.x = Math.sin(time * 2 + wobbleOffset) * 0.03;
+      // No manual wobble — GLB walk animations handle it
+      groupRef.current.rotation.z = 0;
+      groupRef.current.rotation.x = 0;
     }
 
     // Face toward camera position
@@ -115,43 +81,17 @@ export default function Zombie({ data }: ZombieProps) {
   const typed = data.word.slice(0, data.typedCount);
   const remaining = data.word.slice(data.typedCount);
 
-  // Word label dimensions scale with word length
-  const charWidth = 0.22;
-  const wordWidth = data.word.length * charWidth;
-
   return (
     <group ref={groupRef} castShadow>
-      {/* ── ZOMBIE BODY (scaled) ── */}
+      {/* ── GLB ZOMBIE MODEL (scaled) ── */}
       <group scale={[s, s, s]}>
-        {/* Torso */}
-        <mesh position={[0, 1.1, 0]} castShadow>
-          <boxGeometry args={[0.7, 0.9, 0.4]} />
-          <meshStandardMaterial color={col.shirt} roughness={0.9} />
-        </mesh>
-
-        {/* Head */}
-        <mesh position={[0, 1.85, 0]} castShadow>
-          <boxGeometry args={[0.45, 0.5, 0.45]} />
-          <meshStandardMaterial color={col.skin} roughness={0.8} />
-        </mesh>
-
-        {/* Eyes */}
-        <mesh position={[-0.1, 1.9, 0.23]}>
-          <sphereGeometry args={[0.06, 8, 8]} />
-          <meshStandardMaterial
-            color={col.eyes}
-            emissive={col.eyeEmit}
-            emissiveIntensity={isBoss ? 1.5 : 0.8}
-          />
-        </mesh>
-        <mesh position={[0.1, 1.9, 0.23]}>
-          <sphereGeometry args={[0.06, 8, 8]} />
-          <meshStandardMaterial
-            color={col.eyes}
-            emissive={col.eyeEmit}
-            emissiveIntensity={isBoss ? 1.5 : 0.8}
-          />
-        </mesh>
+        <Suspense fallback={null}>
+          {data.modelVariant === 0 ? (
+            <ZombieGLB scale={[1, 1, 1]} position={[0, 0, 0]} />
+          ) : (
+            <ZombieWalkGLB scale={[1, 1, 1]} position={[0, 0, 0]} />
+          )}
+        </Suspense>
 
         {/* Boss horns */}
         {isBoss && (
@@ -166,121 +106,129 @@ export default function Zombie({ data }: ZombieProps) {
             </mesh>
           </>
         )}
-
-        {/* Left arm */}
-        <group position={[-0.55, 1.2, 0.2]} rotation={[1.2, 0, -0.2]}>
-          <mesh castShadow>
-            <boxGeometry args={[0.2, 0.7, 0.2]} />
-            <meshStandardMaterial color={col.skin} roughness={0.9} />
-          </mesh>
-        </group>
-
-        {/* Right arm */}
-        <group position={[0.55, 1.2, 0.2]} rotation={[1.2, 0, 0.2]}>
-          <mesh castShadow>
-            <boxGeometry args={[0.2, 0.7, 0.2]} />
-            <meshStandardMaterial color={col.skin} roughness={0.9} />
-          </mesh>
-        </group>
-
-        {/* Left leg */}
-        <mesh position={[-0.18, 0.4, 0]} castShadow>
-          <boxGeometry args={[0.25, 0.8, 0.25]} />
-          <meshStandardMaterial color={col.pants} roughness={0.9} />
-        </mesh>
-
-        {/* Right leg */}
-        <mesh position={[0.18, 0.4, 0]} castShadow>
-          <boxGeometry args={[0.25, 0.8, 0.25]} />
-          <meshStandardMaterial color={col.pants} roughness={0.9} />
-        </mesh>
       </group>
 
       {/* ── FROZEN INDICATOR ── */}
       {data.frozen && (
-        <Billboard position={[0, 2.1 * s + 0.1, 0]}>
-          <Text
-            fontSize={0.2}
-            color="#66ccff"
-            anchorX="center"
-            anchorY="middle"
+        <group position={[0, 9.2 * s, 0]}>
+          <Html
+            center
+            transform
+            sprite
+            distanceFactor={25}
+            zIndexRange={[100, 0]}
           >
-            ❄ FROZEN
-          </Text>
-        </Billboard>
+            <div
+              style={{
+                color: "#66ccff",
+                fontSize: "20px",
+                fontWeight: "bold",
+                textShadow: "1px 1px 2px #000",
+                whiteSpace: "nowrap",
+                pointerEvents: "none",
+              }}
+            >
+              ❄ FROZEN
+            </div>
+          </Html>
+        </group>
       )}
 
       {/* ── FLOATING WORD ── */}
-      <Billboard
-        position={[0, 2.3 * s + 0.5, 0]}
-        follow
-        lockX={false}
-        lockY={false}
-        lockZ={false}
-      >
-        {/* Boss label */}
-        {isBoss && (
-          <Text
-            position={[0, 0.35, 0]}
-            fontSize={0.18}
-            color="#ff44ff"
-            anchorX="center"
-            anchorY="middle"
-            outlineWidth={0.008}
-            outlineColor="#330033"
+      <group position={[0, labelYOffset * s, 0]}>
+        <Html
+          center
+          transform
+          sprite
+          distanceFactor={35}
+          occlude={false}
+          zIndexRange={isTargeted ? [200, 150] : [100, 0]}
+        >
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              pointerEvents: "none",
+              whiteSpace: "nowrap",
+            }}
           >
-            ☠ BOSS ☠
-          </Text>
-        )}
+            {/* Boss label */}
+            {isBoss && (
+              <div
+                style={{
+                  color: "#ff44ff",
+                  fontSize: "20px", // Adjusted for 3D scale
+                  fontWeight: "bold",
+                  textShadow: "2px 2px 0px #000", // Stronger shadow for readability without a box
+                  marginBottom: "4px",
+                }}
+              >
+                ☠ BOSS ☠
+              </div>
+            )}
 
-        {/* Background plate */}
-        <mesh position={[0, 0, -0.01]}>
-          <planeGeometry args={[wordWidth + 0.5, isBoss ? 0.65 : 0.55]} />
-          <meshBasicMaterial
-            color={isBoss ? "#1a001a" : isTargeted ? "#1a0a00" : "#000000"}
-            transparent
-            opacity={0.8}
-          />
-        </mesh>
+            {/* Word container */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0px",
+                background: "rgba(0, 0, 0, 0.55)",
+                padding: "2px 8px",
+                borderRadius: "4px",
+                border: isTargeted
+                  ? `2px solid ${isBoss ? "#ff44ff" : "#ff6644"}`
+                  : "2px solid transparent",
+              }}
+            >
+              {/* Typed (hit) letters - green */}
+              {typed.length > 0 && (
+                <span
+                  style={{
+                    color: "#00ff66",
+                    fontSize: "36px", // Increased for better 3D visibility
+                    fontWeight: "bold",
+                    fontFamily: "monospace",
+                    textShadow: "2px 2px 0px #000, 0px 0px 8px #00ff66", // Glow effect + solid drop shadow
+                  }}
+                >
+                  {typed}
+                </span>
+              )}
 
-        {/* Typed (hit) letters - green */}
-        {typed.length > 0 && (
-          <Text
-            position={[-(remaining.length * charWidth * 0.5), 0, 0]}
-            fontSize={0.35}
-            color="#00ff66"
-            anchorX="center"
-            anchorY="middle"
-            outlineWidth={0.01}
-            outlineColor="#003300"
-          >
-            {typed}
-          </Text>
-        )}
+              {/* Remaining letters */}
+              {remaining.length > 0 && (
+                <span
+                  style={{
+                    color: isTargeted ? "#ff6644" : difficultyColor,
+                    fontSize: "32px",
+                    fontWeight: "bold",
+                    fontFamily: "monospace",
+                    textShadow: "2px 2px 0px #000", // Hard drop shadow to read against complex backgrounds
+                  }}
+                >
+                  {remaining}
+                </span>
+              )}
+            </div>
 
-        {/* Remaining letters */}
-        {remaining.length > 0 && (
-          <Text
-            position={[typed.length * charWidth * 0.5, 0, 0]}
-            fontSize={0.35}
-            color={isTargeted ? "#ff6644" : difficultyColor}
-            anchorX="center"
-            anchorY="middle"
-            outlineWidth={0.01}
-            outlineColor={isTargeted ? "#330000" : difficultyOutline}
-          >
-            {remaining}
-          </Text>
-        )}
-
-        {/* Targeting indicator */}
-        {isTargeted && (
-          <mesh position={[0, -0.35, 0]}>
-            <planeGeometry args={[wordWidth + 0.2, 0.04]} />
-            <meshBasicMaterial color={isBoss ? "#ff44ff" : "#ff6644"} />
-          </mesh>
-        )}
-      </Billboard>
+            {/* Targeting indicator (Optional: Keep or remove. I kept it but made it float just under the word) */}
+            {isTargeted && (
+              <div
+                style={{
+                  width: "100%",
+                  height: "4px",
+                  background: isBoss ? "#ff44ff" : "#ff6644",
+                  marginTop: "4px",
+                  borderRadius: "2px",
+                  boxShadow: "0px 2px 0px #000", // Shadow matches the text
+                }}
+              />
+            )}
+          </div>
+        </Html>
+      </group>
 
       {/* Ground shadow circle */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>

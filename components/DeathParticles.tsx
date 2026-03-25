@@ -4,8 +4,7 @@ import { useRef, useMemo } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
-const PARTICLE_COUNT = 30;
-const PARTICLE_LIFETIME = 1.2; // seconds
+const FALL_DURATION = 1.5; // seconds for the body to fall and fade
 
 interface DeathParticlesProps {
   position: [number, number, number];
@@ -18,86 +17,78 @@ export default function DeathParticles({
   color = "#88ff44",
   onComplete,
 }: DeathParticlesProps) {
-  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const groupRef = useRef<THREE.Group>(null);
   const elapsed = useRef(0);
-  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const fallDirection = useMemo(() => (Math.random() > 0.5 ? 1 : -1), []);
 
-  // Generate random velocities and properties for each particle
-  const particles = useMemo(() => {
-    return Array.from({ length: PARTICLE_COUNT }, () => ({
-      velocity: new THREE.Vector3(
-        (Math.random() - 0.5) * 8,
-        Math.random() * 6 + 2,
-        (Math.random() - 0.5) * 8,
+  // Small blood splatter particles (subtle, not grenade-like)
+  const splatterParts = useMemo(() => {
+    return Array.from({ length: 6 }, () => ({
+      offset: new THREE.Vector3(
+        (Math.random() - 0.5) * 0.5,
+        Math.random() * 1.5 + 0.5,
+        (Math.random() - 0.5) * 0.5,
       ),
-      rotationSpeed: new THREE.Vector3(
-        Math.random() * 10,
-        Math.random() * 10,
-        Math.random() * 10,
-      ),
-      scale: 0.08 + Math.random() * 0.15,
+      scale: 0.05 + Math.random() * 0.08,
     }));
   }, []);
 
   useFrame((_, delta) => {
-    if (!meshRef.current) return;
+    if (!groupRef.current) return;
 
     elapsed.current += delta;
 
-    if (elapsed.current >= PARTICLE_LIFETIME) {
+    if (elapsed.current >= FALL_DURATION) {
       onComplete();
       return;
     }
 
-    const t = elapsed.current / PARTICLE_LIFETIME; // 0→1 progress
+    const t = elapsed.current / FALL_DURATION; // 0→1 progress
 
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
-      const p = particles[i];
+    // Body tilts forward/sideways and drops to the ground
+    const fallAngle = Math.min(t * 3, 1) * (Math.PI / 2); // tip over 90°
+    groupRef.current.rotation.x = fallAngle * fallDirection;
 
-      // Position: initial + velocity * time + gravity
-      const x = position[0] + p.velocity.x * elapsed.current;
-      const y =
-        position[1] +
-        1.0 + // start at zombie center height
-        p.velocity.y * elapsed.current -
-        9.8 * elapsed.current * elapsed.current * 0.5;
-      const z = position[2] + p.velocity.z * elapsed.current;
+    // Slight Y descent as body crumples
+    groupRef.current.position.y = position[1] - t * 0.5;
 
-      dummy.position.set(x, Math.max(y, 0.05), z);
-
-      // Rotation
-      dummy.rotation.set(
-        p.rotationSpeed.x * elapsed.current,
-        p.rotationSpeed.y * elapsed.current,
-        p.rotationSpeed.z * elapsed.current,
-      );
-
-      // Scale: shrink over time
-      const s = p.scale * (1 - t * 0.8);
-      dummy.scale.set(s, s, s);
-
-      dummy.updateMatrix();
-      meshRef.current.setMatrixAt(i, dummy.matrix);
-    }
-
-    meshRef.current.instanceMatrix.needsUpdate = true;
-
-    // Fade out the material
-    const mat = meshRef.current.material as THREE.MeshStandardMaterial;
-    mat.opacity = 1 - t;
+    // Fade out all children
+    groupRef.current.traverse((child) => {
+      if (child instanceof THREE.Mesh && child.material) {
+        const mat = child.material as THREE.MeshStandardMaterial;
+        if (mat.opacity !== undefined) {
+          mat.opacity = Math.max(0, 1 - t * 1.2);
+        }
+      }
+    });
   });
 
   return (
-    <instancedMesh ref={meshRef} args={[undefined, undefined, PARTICLE_COUNT]}>
-      <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial
-        color={color}
-        emissive={color}
-        emissiveIntensity={0.5}
-        transparent
-        opacity={1}
-        roughness={0.5}
-      />
-    </instancedMesh>
+    <group ref={groupRef} position={[position[0], position[1], position[2]]}>
+      {/* Falling body silhouette */}
+      <mesh position={[0, 1.5, 0]} castShadow>
+        <capsuleGeometry args={[0.3, 1.5, 4, 8]} />
+        <meshStandardMaterial
+          color={color}
+          transparent
+          opacity={1}
+          roughness={0.8}
+        />
+      </mesh>
+
+      {/* Small blood splatter dots */}
+      {splatterParts.map((sp, i) => (
+        <mesh key={i} position={sp.offset.toArray()}>
+          <sphereGeometry args={[sp.scale, 6, 6]} />
+          <meshStandardMaterial
+            color="#880000"
+            emissive="#440000"
+            emissiveIntensity={0.3}
+            transparent
+            opacity={1}
+          />
+        </mesh>
+      ))}
+    </group>
   );
 }

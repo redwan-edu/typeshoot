@@ -17,7 +17,7 @@ const hud = "font-mono font-bold tracking-wide select-none";
 /* ═══════════════════════════════════════════════════════════════════
    Crosshair
    ═══════════════════════════════════════════════════════════════════ */
-export default function Crosshair() {
+export function Crosshair() {
   return (
     <div className="fixed inset-0 pointer-events-none flex items-center justify-center z-50">
       <div className="relative w-8 h-8">
@@ -33,7 +33,8 @@ export default function Crosshair() {
    Typing Prompt — bottom center
    Shows the word currently being typed
    ═══════════════════════════════════════════════════════════════════ */
-function TypingPrompt() {
+
+export default function TypingPrompt() {
   const activeWord = useGameStore((s) => s.activeWord);
   const activeWordTyped = useGameStore((s) => s.activeWordTyped);
 
@@ -42,36 +43,62 @@ function TypingPrompt() {
   const hasWord = activeWord.length > 0;
 
   return (
-    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 select-none">
+    <div className="absolute bottom-10 left-1/2 -translate-x-1/2 select-none z-50">
       <div
-        className="flex items-center gap-3 px-5 py-2.5 rounded-md border"
-        style={{
-          background: "rgba(8,8,8,0.92)",
-          borderColor: "rgba(80,80,80,0.6)",
-          minWidth: 220,
-        }}
+        className="relative flex items-center gap-4 px-6 py-3 bg-zinc-950/70 backdrop-blur-md border border-white/10 rounded-lg shadow-[0_10px_40px_-10px_rgba(0,0,0,0.8)] overflow-hidden transition-all duration-300"
+        style={{ minWidth: "320px" }}
       >
-        <span
-          className="text-sm font-bold px-1.5 py-0.5 rounded"
-          style={{ background: "#ccaa00", color: "#000" }}
-        >
-          Type:
-        </span>
-        <span className="text-xl font-mono font-bold tracking-[0.2em]">
+        {/* Bottom glowing accent line that activates when locked on */}
+        <div
+          className={`absolute bottom-0 left-0 h-[2px] transition-all duration-300 ${
+            hasWord
+              ? "w-full bg-emerald-500 shadow-[0_0_12px_#10b981]"
+              : "w-0 bg-transparent"
+          }`}
+        />
+
+        {/* HUD Status Indicator */}
+        <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.2em] w-[100px] shrink-0">
           {hasWord ? (
             <>
+              <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981] animate-pulse" />
+              <span className="text-emerald-400">Locked</span>
+            </>
+          ) : (
+            <>
+              <div className="w-2 h-2 rounded-full bg-zinc-600" />
+              <span className="text-zinc-500">Scanning</span>
+            </>
+          )}
+        </div>
+
+        {/* Vertical Divider */}
+        <div className="w-[1px] h-8 bg-white/10" />
+
+        {/* Typing Word Area */}
+        <div className="flex-1 flex items-center h-8 font-mono text-2xl font-bold tracking-[0.15em]">
+          {hasWord ? (
+            <div className="flex items-end">
+              {/* Typed Portion (Neon Green) */}
               <span
-                style={{ color: "#00ff66", textShadow: "0 0 8px #00ff6644" }}
+                className="text-emerald-400 transition-all duration-75"
+                style={{ textShadow: "0 0 12px rgba(52, 211, 113, 0.6)" }}
               >
                 {typed}
               </span>
-              <span className="text-white">{remaining}</span>
-              <span className="animate-pulse text-white/60 ml-0.5">|</span>
-            </>
+
+              {/* Remaining Portion (Crisp White) */}
+              <span className="text-white drop-shadow-md">{remaining}</span>
+
+              {/* Blinking block cursor */}
+              <span className="inline-block w-3 h-[4px] bg-white/80 animate-pulse ml-1 mb-[2px]" />
+            </div>
           ) : (
-            <span className="text-white/30">...</span>
+            <span className="text-zinc-600 text-lg tracking-[0.3em] font-sans mx-auto">
+              WAITING
+            </span>
           )}
-        </span>
+        </div>
       </div>
     </div>
   );
@@ -215,26 +242,6 @@ function BottomLeftHUD() {
         </svg>
         <span>AMMO: 18/90</span>
       </div>
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════════════════════════
-   Bottom-Right HUD: Repeated stats
-   ═══════════════════════════════════════════════════════════════════ */
-function BottomRightHUD() {
-  const score = useGameStore((s) => s.score);
-  const kills = useGameStore((s) => s.kills);
-  const wave = useGameStore((s) => s.wave);
-
-  return (
-    <div
-      className={`absolute bottom-14 right-4 ${hud} text-right space-y-0.5 text-sm text-white/85`}
-    >
-      <div>SCORE: {score.toLocaleString()}</div>
-      <div>KILLS: {kills}</div>
-      <div>LIVES: 3 / 3</div>
-      <div>LEVEL: {wave}</div>
     </div>
   );
 }
@@ -443,7 +450,6 @@ export function HUD() {
       <TopLeftHUD />
       <TopRightHUD />
       <BottomLeftHUD />
-      <BottomRightHUD />
 
       {/* Typed letters feedback - center screen */}
       <div className="absolute top-[45%] left-1/2 -translate-x-1/2 flex items-center justify-center">

@@ -5,7 +5,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 
 const LOOK_SPEED = 0.002;
-const PLAYER_HEIGHT = 1.7;
+const PLAYER_HEIGHT = 16;
 
 export default function FPSController() {
   const { camera, gl } = useThree();
@@ -46,9 +46,15 @@ export default function FPSController() {
 
       euler.current.y -= e.movementX * LOOK_SPEED;
       euler.current.x -= e.movementY * LOOK_SPEED;
+      // Clamp vertical look to ±45°
       euler.current.x = Math.max(
         -Math.PI / 4,
         Math.min(Math.PI / 4, euler.current.x),
+      );
+      // Clamp horizontal look to ±90° so player can't see behind
+      euler.current.y = Math.max(
+        -Math.PI / 2,
+        Math.min(Math.PI / 2, euler.current.y),
       );
     };
 

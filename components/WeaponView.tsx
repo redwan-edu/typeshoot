@@ -1,11 +1,12 @@
 "use client";
 
-import { useRef, useMemo } from "react";
+import { useRef, useMemo, Suspense } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { useGameStore } from "../store/gameStore";
+import { Model as RifleModel } from "./AssaultRifle";
 
-/* ─── First-Person Weapon (assault rifle + muzzle flash + shell casings) ─── */
+/* ─── First-Person Weapon (GLB assault rifle + muzzle flash + shell casings) ─── */
 
 export default function WeaponView() {
   const { camera } = useThree();
@@ -13,7 +14,6 @@ export default function WeaponView() {
   const flashRef = useRef<THREE.Group>(null);
   const flashTimer = useRef(0);
   const bobTimer = useRef(0);
-  const prevKills = useRef(0);
   const prevTypedLen = useRef(0);
 
   // Shell casings state
@@ -39,12 +39,12 @@ export default function WeaponView() {
     groupRef.current.position.copy(camera.position);
     groupRef.current.quaternion.copy(camera.quaternion);
 
-    // Idle weapon bob
+    // ── Idle breathing sway (sine wave on Y-axis) ──
     bobTimer.current += delta;
-    const bobX = Math.sin(bobTimer.current * 1.5) * 0.003;
-    const bobY = Math.sin(bobTimer.current * 2) * 0.002;
+    const swayX = Math.sin(bobTimer.current * 1.5) * 0.002;
+    const swayY = Math.sin(bobTimer.current * 2.0) * 0.003;
     groupRef.current.position.add(
-      new THREE.Vector3(bobX, bobY, 0).applyQuaternion(camera.quaternion),
+      new THREE.Vector3(swayX, swayY, 0).applyQuaternion(camera.quaternion),
     );
 
     // ── Check for new hit → trigger muzzle flash ──
@@ -121,141 +121,15 @@ export default function WeaponView() {
 
   return (
     <group ref={groupRef}>
-      {/* ── RIFLE ── positioned relative to camera */}
-      <group position={[0.35, -0.25, -0.6]} rotation={[0, Math.PI, 0]}>
-        {/* Barrel */}
-        <mesh position={[0, 0.01, 0.55]} castShadow>
-          <boxGeometry args={[0.025, 0.025, 0.5]} />
-          <meshStandardMaterial
-            color="#2a2a2a"
-            metalness={0.7}
-            roughness={0.3}
-          />
-        </mesh>
-
-        {/* Barrel tip / flash hider */}
-        <mesh position={[0, 0.01, 0.82]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.02, 0.015, 0.06, 8]} />
-          <meshStandardMaterial
-            color="#1a1a1a"
-            metalness={0.8}
-            roughness={0.2}
-          />
-        </mesh>
-
-        {/* Handguard */}
-        <mesh position={[0, 0.01, 0.35]} castShadow>
-          <boxGeometry args={[0.042, 0.042, 0.28]} />
-          <meshStandardMaterial color="#222222" roughness={0.8} />
-        </mesh>
-
-        {/* Handguard rails */}
-        {[-0.024, 0.024].map((x, i) => (
-          <mesh key={`rail-${i}`} position={[x, 0.01, 0.35]}>
-            <boxGeometry args={[0.004, 0.048, 0.28]} />
-            <meshStandardMaterial
-              color="#333333"
-              roughness={0.6}
-              metalness={0.4}
-            />
-          </mesh>
-        ))}
-
-        {/* Upper receiver */}
-        <mesh position={[0, 0.02, 0.12]} castShadow>
-          <boxGeometry args={[0.038, 0.04, 0.22]} />
-          <meshStandardMaterial
-            color="#2a2a2a"
-            metalness={0.5}
-            roughness={0.4}
-          />
-        </mesh>
-
-        {/* Carry handle / optic */}
-        <mesh position={[0, 0.05, 0.1]} castShadow>
-          <boxGeometry args={[0.03, 0.025, 0.1]} />
-          <meshStandardMaterial color="#1a1a1a" roughness={0.7} />
-        </mesh>
-        {/* Optic lens */}
-        <mesh position={[0, 0.05, 0.06]}>
-          <boxGeometry args={[0.012, 0.012, 0.004]} />
-          <meshStandardMaterial
-            color="#113322"
-            emissive="#113322"
-            emissiveIntensity={0.3}
-            transparent
-            opacity={0.6}
-          />
-        </mesh>
-
-        {/* Lower receiver */}
-        <mesh position={[0, -0.005, 0.05]} castShadow>
-          <boxGeometry args={[0.036, 0.03, 0.16]} />
-          <meshStandardMaterial
-            color="#252525"
-            metalness={0.4}
-            roughness={0.5}
-          />
-        </mesh>
-
-        {/* Magazine */}
-        <mesh position={[0, -0.05, 0.06]} rotation={[0.1, 0, 0]} castShadow>
-          <boxGeometry args={[0.028, 0.07, 0.035]} />
-          <meshStandardMaterial
-            color="#1a1a1a"
-            metalness={0.3}
-            roughness={0.6}
-          />
-        </mesh>
-
-        {/* Pistol grip */}
-        <mesh position={[0, -0.04, -0.01]} rotation={[0.35, 0, 0]} castShadow>
-          <boxGeometry args={[0.03, 0.06, 0.028]} />
-          <meshStandardMaterial color="#1a1a1a" roughness={0.9} />
-        </mesh>
-
-        {/* Trigger guard */}
-        <mesh position={[0, -0.025, 0.02]}>
-          <boxGeometry args={[0.024, 0.003, 0.04]} />
-          <meshStandardMaterial color="#222222" />
-        </mesh>
-
-        {/* Stock */}
-        <mesh position={[0, 0.005, -0.1]} castShadow>
-          <boxGeometry args={[0.032, 0.045, 0.14]} />
-          <meshStandardMaterial color="#222218" roughness={0.85} />
-        </mesh>
-        {/* Stock butt */}
-        <mesh position={[0, 0, -0.18]}>
-          <boxGeometry args={[0.036, 0.055, 0.03]} />
-          <meshStandardMaterial color="#1c1c14" roughness={0.9} />
-        </mesh>
-
-        {/* ── HANDS ── */}
-        {/* Right hand (grip) */}
-        <mesh position={[0.01, -0.06, -0.01]} rotation={[0.3, 0, 0]}>
-          <boxGeometry args={[0.04, 0.05, 0.04]} />
-          <meshStandardMaterial color="#8b7355" roughness={0.9} />
-        </mesh>
-        {/* Right wrist / sleeve */}
-        <mesh position={[0.02, -0.09, -0.04]} rotation={[0.2, 0, 0]}>
-          <boxGeometry args={[0.06, 0.04, 0.08]} />
-          <meshStandardMaterial color="#2a2a22" roughness={0.9} />
-        </mesh>
-
-        {/* Left hand (handguard) */}
-        <mesh position={[0, -0.01, 0.35]}>
-          <boxGeometry args={[0.055, 0.035, 0.05]} />
-          <meshStandardMaterial color="#8b7355" roughness={0.9} />
-        </mesh>
-        {/* Left fingers */}
-        <mesh position={[0, -0.025, 0.34]}>
-          <boxGeometry args={[0.05, 0.015, 0.04]} />
-          <meshStandardMaterial color="#8b7355" roughness={0.9} />
-        </mesh>
+      {/* ── GLB RIFLE MODEL ── positioned relative to camera */}
+      {/* Offset: right (+X), down (-Y), forward (-Z) to look like held weapon */}
+      <group position={[1, -1, -2]} rotation={[0, Math.PI, 0]}>
+        <Suspense fallback={null}>
+          <RifleModel scale={[0.1, 0.1, 0.1]} />
+        </Suspense>
 
         {/* ── MUZZLE FLASH ── */}
-        <group ref={flashRef} position={[0, 0.01, 0.86]} visible={false}>
+        <group ref={flashRef} position={[0, 0.01, 0.45]} visible={false}>
           {/* Core bright flash */}
           <mesh>
             <sphereGeometry args={[0.04, 8, 8]} />
@@ -297,7 +171,7 @@ export default function WeaponView() {
               casingRefs.current[i] = el;
             }}
             visible={false}
-            position={[0.04, 0.03, 0.12]}
+            position={[0.04, 0.03, 0.2]}
           >
             <cylinderGeometry args={[0.003, 0.003, 0.015, 6]} />
             <meshStandardMaterial

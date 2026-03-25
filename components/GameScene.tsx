@@ -1,65 +1,15 @@
 "use client";
 
-import { useRef, useMemo } from "react";
+import { useRef, useMemo, Suspense } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { Model as StreetModel } from "./StreetScene";
 
 /* ─── Dark destroyed city street environment ─── */
 
-function Building({
-  position,
-  width,
-  height,
-  depth,
-  color,
-}: {
-  position: [number, number, number];
-  width: number;
-  height: number;
-  depth: number;
-  color: string;
-}) {
-  const windowsData = useMemo(() => {
-    const wins: { x: number; y: number; lit: boolean; color: string }[] = [];
-    const cols = Math.floor(width / 1.8);
-    const rows = Math.floor(height / 2);
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        wins.push({
-          x: (c - (cols - 1) / 2) * 1.8,
-          y: (r - (rows - 1) / 2) * 2 + 0.5,
-          lit: Math.random() > 0.5,
-          color: Math.random() > 0.6 ? "#aa7722" : "#334455",
-        });
-      }
-    }
-    return wins;
-  }, [width, height]);
-
-  return (
-    <group position={position}>
-      {/* Main building body */}
-      <mesh position={[0, height / 2, 0]} castShadow receiveShadow>
-        <boxGeometry args={[width, height, depth]} />
-        <meshStandardMaterial color={color} roughness={0.95} metalness={0} />
-      </mesh>
-      {/* Windows */}
-      {windowsData.map((w, i) =>
-        w.lit ? (
-          <mesh key={i} position={[w.x, height / 2 + w.y, depth / 2 + 0.01]}>
-            <planeGeometry args={[0.8, 1.2]} />
-            <meshStandardMaterial
-              color={w.color}
-              emissive={w.color}
-              emissiveIntensity={0.4}
-              transparent
-              opacity={0.7}
-            />
-          </mesh>
-        ) : null,
-      )}
-    </group>
-  );
+// 1. Add a prop interface
+interface GameSceneProps {
+  isDaytime?: boolean;
 }
 
 function NeonSign({
@@ -105,43 +55,6 @@ function NeonSign({
   );
 }
 
-function FireEffect({ position }: { position: [number, number, number] }) {
-  const lightRef = useRef<THREE.PointLight>(null);
-
-  useFrame((state) => {
-    if (lightRef.current) {
-      const t = state.clock.elapsedTime;
-      lightRef.current.intensity =
-        3 + Math.sin(t * 8) * 1.5 + Math.random() * 0.5;
-      lightRef.current.position.y = position[1] + 1 + Math.sin(t * 6) * 0.3;
-    }
-  });
-
-  return (
-    <group position={position}>
-      <pointLight
-        ref={lightRef}
-        color="#ff5500"
-        intensity={3}
-        distance={12}
-        decay={2}
-      />
-      {/* Fire glow planes */}
-      {[0, 0.5, 1].map((yOff, i) => (
-        <mesh key={i} position={[0, yOff + 0.5, 0]}>
-          <planeGeometry args={[0.8, 1.2]} />
-          <meshBasicMaterial
-            color={i === 0 ? "#ff8800" : "#ff4400"}
-            transparent
-            opacity={0.3}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
 function Rubble({ position }: { position: [number, number, number] }) {
   const pieces = useMemo(() => {
     return Array.from({ length: 6 }, () => ({
@@ -178,133 +91,53 @@ function Rubble({ position }: { position: [number, number, number] }) {
   );
 }
 
-export default function GameScene() {
+export default function GameScene({ isDaytime = true }: GameSceneProps) {
+  const skyColor = isDaytime ? "#87CEEB" : "#0a0a1a"; // Light blue vs Dark navy
+  const fogColor = isDaytime ? "#b0d0e0" : "#0a0a1a"; // Lighter fog for day
+  const ambientIntensity = isDaytime ? 2.5 : 0.6; // Brighter overall light for day
+  const directionalIntensity = isDaytime ? 3.5 : 1.2; // The "Sun" vs the "Moon"
+
   return (
     <>
       {/* ── LIGHTING ── */}
-      <ambientLight intensity={0.08} color="#223344" />
-
-      {/* Moon/key light — dim cold from above-left */}
+      <ambientLight intensity={ambientIntensity} />
       <directionalLight
-        position={[-20, 40, -10]}
-        intensity={0.3}
-        color="#667788"
+        position={[10, 20, 10]}
+        intensity={directionalIntensity}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
-        shadow-camera-left={-60}
-        shadow-camera-right={60}
-        shadow-camera-top={60}
-        shadow-camera-bottom={-60}
       />
-
-      {/* Slight warm fill from street level (fire reflections) */}
-      <hemisphereLight args={["#111122", "#110800", 0.15]} />
+      <hemisphereLight args={["#334466", "#222211", 0.8]} />
+      <pointLight position={[0, 8, 0]} intensity={3} distance={40} decay={2} />
+      <pointLight
+        position={[0, 6, -20]}
+        intensity={2}
+        distance={30}
+        decay={2}
+        color="#ffaa66"
+      />
+      <pointLight
+        position={[0, 6, -40]}
+        intensity={2}
+        distance={30}
+        decay={2}
+        color="#ffaa66"
+      />
 
       {/* ── DARK SKY ── */}
-      <fog attach="fog" args={["#050510", 30, 120]} />
-      <color attach="background" args={["#050510"]} />
+      <fog attach="fog" args={[fogColor, 60, 150]} />
+      <color attach="background" args={[skyColor]} />
 
-      {/* ── GROUND: destroyed asphalt street ── */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
+      {/* ── GROUND: extended beyond model ── */}
+      <mesh
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[0, -0.05, 0]}
+        receiveShadow
+      >
         <planeGeometry args={[200, 200]} />
-        <meshStandardMaterial color="#0e0d0a" roughness={0.98} metalness={0} />
+        <meshStandardMaterial color="#1a1915" roughness={0.95} metalness={0} />
       </mesh>
-
-      {/* Street center markings */}
-      {Array.from({ length: 30 }, (_, i) => (
-        <mesh
-          key={`line-${i}`}
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[0, 0.01, -i * 4 + 10]}
-        >
-          <planeGeometry args={[0.15, 2]} />
-          <meshStandardMaterial color="#1a1a12" transparent opacity={0.3} />
-        </mesh>
-      ))}
-
-      {/* ── BUILDINGS: LEFT SIDE ── */}
-      <Building
-        position={[-18, 0, -25]}
-        width={10}
-        height={35}
-        depth={8}
-        color="#0c0c14"
-      />
-      <Building
-        position={[-10, 0, -20]}
-        width={8}
-        height={28}
-        depth={6}
-        color="#0e0e18"
-      />
-      <Building
-        position={[-14, 0, -40]}
-        width={12}
-        height={40}
-        depth={10}
-        color="#0a0a12"
-      />
-      <Building
-        position={[-8, 0, -55]}
-        width={9}
-        height={32}
-        depth={7}
-        color="#0d0d16"
-      />
-
-      {/* ── BUILDINGS: RIGHT SIDE ── */}
-      <Building
-        position={[18, 0, -25]}
-        width={10}
-        height={30}
-        depth={8}
-        color="#0c0c14"
-      />
-      <Building
-        position={[12, 0, -35]}
-        width={8}
-        height={38}
-        depth={6}
-        color="#0e0e18"
-      />
-      <Building
-        position={[16, 0, -50]}
-        width={11}
-        height={34}
-        depth={9}
-        color="#0b0b14"
-      />
-      <Building
-        position={[22, 0, -45]}
-        width={9}
-        height={42}
-        depth={7}
-        color="#0a0a12"
-      />
-
-      {/* ── BUILDINGS: FAR BACKGROUND ── */}
-      <Building
-        position={[-5, 0, -70]}
-        width={14}
-        height={45}
-        depth={10}
-        color="#080810"
-      />
-      <Building
-        position={[8, 0, -65]}
-        width={12}
-        height={38}
-        depth={8}
-        color="#090912"
-      />
-      <Building
-        position={[0, 0, -80]}
-        width={20}
-        height={50}
-        depth={12}
-        color="#070710"
-      />
 
       {/* ── NEON SIGNS ── */}
       <NeonSign
@@ -338,11 +171,6 @@ export default function GameScene() {
         size={1.2}
       />
 
-      {/* ── FIRE EFFECTS ── */}
-      <FireEffect position={[-8, 0, -15]} />
-      <FireEffect position={[-12, 0, -22]} />
-      <FireEffect position={[10, 0, -40]} />
-
       {/* ── RUBBLE / DEBRIS ── */}
       <Rubble position={[-5, 0, -8]} />
       <Rubble position={[4, 0, -12]} />
@@ -365,6 +193,15 @@ export default function GameScene() {
         <cylinderGeometry args={[0.35, 0.35, 0.9, 12]} />
         <meshStandardMaterial color="#222211" roughness={0.85} />
       </mesh>
+
+      {/* ── 3D STREET MODEL ── */}
+      <Suspense fallback={null}>
+        <StreetModel
+          position={[0, 0, -15]}
+          scale={[0.55, 0.55, 0.55]}
+          rotation={[0, Math.PI, 0]}
+        />
+      </Suspense>
 
       {/* Street lamp (broken) */}
       <mesh position={[-6, 3, -14]} castShadow>

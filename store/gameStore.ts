@@ -147,6 +147,7 @@ export interface ZombieData {
   spawnTime: number;
   frozen: boolean; // paused because player is typing this zombie's word
   scale: number; // visual scale (boss = bigger)
+  modelVariant: 0 | 1; // which zombie model to use
 }
 
 export interface DeathEvent {
@@ -259,21 +260,44 @@ function createSpawnPosition(
   playerDir: [number, number, number],
   minDist: number,
   maxDist: number,
+  existingZombies: ZombieData[],
 ): [number, number, number] {
-  const angle = (Math.random() - 0.5) * Math.PI * 0.9;
-  const distance = minDist + Math.random() * (maxDist - minDist);
+  // Spawn straight ahead along playerDir, spread into lanes to avoid overlap
   const dirX = playerDir[0];
   const dirZ = playerDir[2];
   const perpX = -dirZ;
   const perpZ = dirX;
-  const x =
-    playerPos[0] +
-    dirX * distance * Math.cos(angle) +
-    perpX * distance * Math.sin(angle);
-  const z =
-    playerPos[2] +
-    dirZ * distance * Math.cos(angle) +
-    perpZ * distance * Math.sin(angle);
+
+  // Use lanes: -6, -3, 0, 3, 6 (5 lanes across the alley width)
+  const lanes = [-6, -3, 0, 3, 6];
+
+  // Try to pick a lane that doesn't have a nearby active zombie
+  const shuffledLanes = [...lanes].sort(() => Math.random() - 0.5);
+  let bestLane = shuffledLanes[0];
+  let bestMinDist = 0;
+
+  for (const lane of shuffledLanes) {
+    const candidateX = playerPos[0] + perpX * lane;
+    const candidateZ = playerPos[2] + perpZ * lane;
+    // Find closest active zombie to this lane
+    let closestDist = Infinity;
+    for (const z of existingZombies) {
+      if (!z.active) continue;
+      const dx = z.position[0] - candidateX;
+      const dz = z.position[2] - candidateZ;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d < closestDist) closestDist = d;
+    }
+    if (closestDist > bestMinDist) {
+      bestMinDist = closestDist;
+      bestLane = lane;
+    }
+  }
+
+  // Stagger depth with some randomness
+  const distance = minDist + Math.random() * (maxDist - minDist);
+  const x = playerPos[0] + dirX * distance + perpX * bestLane;
+  const z = playerPos[2] + dirZ * distance + perpZ * bestLane;
   return [x, 0, z];
 }
 
@@ -310,7 +334,13 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const diff = pickDifficulty(state.waveConfig.difficultyPool);
     const { word } = getRandomWord(diff);
-    const position = createSpawnPosition(playerPos, playerDir, 25, 45);
+    const position = createSpawnPosition(
+      playerPos,
+      playerDir,
+      70,
+      100,
+      state.zombies,
+    );
 
     const baseSpeed = TYPE_SPEED[diff];
     const speed =
@@ -328,6 +358,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       spawnTime: Date.now(),
       frozen: false,
       scale: 1,
+      modelVariant: (Math.random() < 0.5 ? 0 : 1) as 0 | 1,
     };
 
     set((s) => ({
@@ -342,7 +373,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (state.gameOver) return;
 
     const { word } = getRandomWord("boss");
-    const position = createSpawnPosition(playerPos, playerDir, 35, 50);
+    const position = createSpawnPosition(
+      playerPos,
+      playerDir,
+      80,
+      110,
+      state.zombies,
+    );
 
     const baseSpeed = TYPE_SPEED.boss;
     const speed = baseSpeed * state.waveConfig.speedMultiplier;
@@ -359,6 +396,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       spawnTime: Date.now(),
       frozen: false,
       scale: 1.8,
+      modelVariant: (Math.random() < 0.5 ? 0 : 1) as 0 | 1,
     };
 
     set((s) => ({
