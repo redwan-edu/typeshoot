@@ -33,10 +33,14 @@ export class Impacts {
   private readonly flakes = new Burst({ count: 420, color: new THREE.Color(0.105, 0.102, 0.098), size: [0.03, 0.012], life: 2.4, gravity: -0.1, glowing: false, opacity: 0.85 });
   private readonly dust = new Burst({ count: 150, color: new THREE.Color(0.085, 0.082, 0.078), size: [0.1, 0.6], life: 1.5, gravity: -0.05, glowing: false, opacity: DUST, ragged: true });
 
+  /** Bits of plaster that come down from the ceiling, and sparks of the blue light around the train. */
+  private readonly grit = new Specks({ count: 360, glowing: false, colours: [new THREE.Color(0.2, 0.19, 0.17), new THREE.Color(0.09, 0.085, 0.078)], width: 0.0095, trail: 0.007, life: 1.7, gravity: 9.8, drag: 0.4, bounce: 0.32 });
+  private readonly volts = new Specks({ count: 420, glowing: true, colours: [new THREE.Color(1.6, 6.2, 8.5), new THREE.Color(0.1, 0.9, 1.7)], width: 0.0042, trail: 0.02, life: 0.7, gravity: 9.8, drag: 0.7, bounce: 0.45 });
+
   private readonly ring = new Wave();
 
   constructor(scene: THREE.Scene) {
-    scene.add(this.ring.mesh);
+    scene.add(this.ring.mesh, this.grit.ribbons.mesh, this.volts.ribbons.mesh);
     scene.add(this.dust.points, this.flakes.points, this.spray.points, this.water.ribbons.mesh, this.acid.ribbons.mesh, this.shards.ribbons.mesh);
     scene.add(this.fumes.points, this.mist.points, this.sparks.ribbons.mesh, this.blood.ribbons.mesh, this.gore.ribbons.mesh, this.embers.points, this.smoke.points);
   }
@@ -140,12 +144,6 @@ export class Impacts {
     this.spray.emit(point, speed.set(0, 1.8, 0), 18, 0.9);
   }
 
-  /** What the ghost train throws up from between the rails. */
-  wake(point: THREE.Vector3): void {
-    this.water.emit(point, speed.set(1.4, 3.2, 3.5), 12, 1.7);
-    this.spray.emit(point, speed.set(0.9, 1.2, 4), 3, 0.7);
-  }
-
   /** A wall of water that runs out over the floor in every direction. */
   wave(point: THREE.Vector3): void {
     this.ring.start(point);
@@ -196,6 +194,23 @@ export class Impacts {
     }
   }
 
+  /** The shaking ground loosens plaster and dust above this place. */
+  loosen(point: THREE.Vector3, force: number): void {
+    this.grit.emit(point, speed.set(0, -0.6, 0), Math.round(9 * force), 0.9);
+    this.dust.emit(point, speed.set(0, -1.5, 0), Math.ceil(2 * force), 0.35);
+  }
+
+  /** Blue sparks fly from here. */
+  volt(point: THREE.Vector3, way: THREE.Vector3, amount: number, spread: number): void {
+    this.volts.emit(point, way, amount, spread);
+  }
+
+  /** Something hard scrapes over the side of the train. */
+  grind(point: THREE.Vector3, way: THREE.Vector3): void {
+    this.sparks.emit(point, way, 5, 3.4);
+    this.volts.emit(point, way, 5, 4.2);
+  }
+
   /** A Bloater lets go of everything it was swollen with. */
   gas(point: THREE.Vector3): void {
     // Jets in all directions instead of one round cloud.
@@ -230,7 +245,8 @@ export class Impacts {
     this.dust.opacity = DUST * light;
     this.spray.opacity = SPRAY * light;
     this.flakes.opacity = 0.85 * light;
-    for (const wet of [this.acid, this.water]) wet.update(dt, 0.1 + 0.9 * light);
+    for (const plain of [this.acid, this.water, this.grit]) plain.update(dt, 0.1 + 0.9 * light);
+    this.volts.update(dt);
     for (const part of [this.dust, this.spray, this.flakes]) part.update(dt, scale);
     this.shards.update(dt);
     this.sparks.update(dt);
@@ -244,7 +260,7 @@ export class Impacts {
   }
 
   clear(): void {
-    for (const part of [this.sparks, this.blood, this.gore, this.mist, this.embers, this.smoke, this.fumes, this.acid, this.water, this.spray, this.shards, this.flakes, this.dust, this.ring]) part.clear();
+    for (const part of [this.sparks, this.blood, this.gore, this.mist, this.embers, this.smoke, this.fumes, this.acid, this.water, this.spray, this.shards, this.flakes, this.dust, this.grit, this.volts, this.ring]) part.clear();
   }
 }
 

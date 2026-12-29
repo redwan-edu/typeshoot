@@ -1,6 +1,6 @@
 # TypeShoot: Product Requirements Document
 
-**Status:** Draft 10. Phases 1 to 9 approved, with phase 9 running on this computer only. Phase 10 is built, with your four fixes and your seven optimization points of 29 December (graphics level, loading, score, typing report, start page, settings, shield). New since then, at your request: **levels** (7.1), **magazines with a hologram** in the bottom right corner (3.5), and **a new reload for each gun** (3.4). Ready for your approval. Nothing is online yet
+**Status:** Draft 11. Phases 1 to 9 approved, with phase 9 running on this computer only. Phase 10 is built. New since then, at your request: **a reload that never interrupts a kill, and half as many rounds again** (A4, 3.4), **a plain round counter** instead of the hologram (3.5), **only the number when a level begins** (3.5), and **two tracks, with a train full of zombies in a wave of blue electric light that sweeps The Conductor's body away, all in slow motion** (2.1, 8.3, 8.4). Ready for your approval. Nothing is online yet
 **Platform:** Desktop web browser, physical keyboard required
 **Mode:** Single player
 
@@ -31,7 +31,7 @@ You can only slide left and right. The more you kill, the longer and harder the 
 3. Each correct letter fires a shot and takes that letter away.
 4. The final letter kills it. Pick the next target.
 5. Slide to dodge attacks and see around pillars.
-6. When the magazine is empty, the gun is reloaded by itself. You go on typing meanwhile.
+6. The gun is reloaded by itself, between two zombies and never in the middle of a word.
 7. Everyone in the level dead: **level cleared**, a short breath, and the next one brings more zombies and harder words. Master zombies come from level 3 on.
 8. The fifth hit kills you. See your results, then press **Enter** to restart.
 
@@ -64,8 +64,12 @@ A and D don't move the player because those letters are needed for typing. The m
 - **The Hive is the exception:** once it is through the barricade it kills you, whatever health you have left.
 - **The shield [Added]:** when poison is about to come, a short word appears at the top of the yellow mark. Type it in time and the mark turns into a blue wall that stops the poison. See 5.4.
 - **Levels:** each has a fixed number of zombies. Your health is not filled up between them, your magazine is.
-- **Magazines:** every correct letter is one round. When the last one is fired the gun is reloaded without a key. Letters you type meanwhile are not lost: their shots go off as soon as the new magazine is in.
-- **Fairness:** a zombie is dead the instant the shot of its last letter goes off, whatever its animation is doing. Only during a reload does that shot have to wait.
+- **Magazines:** every correct letter is one round. The gun is reloaded by itself, without a key, and never in the middle of a word:
+  1. **Right after a kill,** if a fifth of the magazine or less is left.
+  2. **While you don't type for a second,** if a third or less is left.
+  3. **Before the first shot,** if the next word has more letters than there are rounds.
+- **Typing during a reload:** your letters are kept, and their shots go off as soon as the gun is ready. Only the last letter of a word waits for the gun: you press it once the reload is over. So no zombie ever dies by itself, it always dies on your key press.
+- **Fairness:** a zombie is dead the instant the shot of its last letter goes off, whatever its animation is doing.
 
 ## A5. Not in version 1
 
@@ -167,7 +171,7 @@ The game pauses by itself if you switch tabs or the window loses focus.
 
 - **Your position:** a raised walkway 6 metres wide, behind a barricade of benches, metal sheets and a ticket gate.
 - **Ahead:** 30 metres of flooded platform leading to a dark tunnel, where zombies appear.
-- **Left:** a derailed train car with broken windows and one flickering interior light.
+- **Left:** two tracks with a row of steel columns between them. On the far one stands the abandoned train, with broken windows and one flickering interior light. The near one is free: see 8.4.
 - **Right:** tiled wall, collapsed stairway, dead vending machines.
 - **Pillars:** four, placed so that sliding always reveals a word hidden behind one.
 
@@ -229,9 +233,9 @@ You carry three guns and can change between them at any moment, even in the midd
 
 | Weapon | Rounds | Reload | How it feels | Aiming (right mouse button) |
 |---|---|---|---|---|
-| **Sniper rifle** | 20 | 2.9 s | One heavy violet slug that leaves a trail of vapour, a whip crack with a long echo, the hardest kick | A real scope: you look through its lens, and the picture goes dark at one side when a shot knocks it from your eye |
-| **Laser rifle** | 30 | 2.7 s | Three short red bolts, one after the other, rough and electric. Worn steel, wood and copper, held at the shoulder like the sniper rifle | Aim along the top |
-| **Pistol** | 12 | 1.3 s | Real bullets: a hard bang, a yellow flash, and brass cartridges that jump out to the right | Aim over the sights |
+| **Sniper rifle** | 30 | 2.2 s | One heavy violet slug that leaves a trail of vapour, a whip crack with a long echo, the hardest kick | A real scope: you look through its lens, and the picture goes dark at one side when a shot knocks it from your eye |
+| **Laser rifle** | 45 | 2 s | Three short red bolts, one after the other, rough and electric. Worn steel, wood and copper, held at the shoulder like the sniper rifle | Aim along the top |
+| **Pistol** | 18 | 1 s | Real bullets: a hard bang, a yellow flash, and brass cartridges that jump out to the right | Aim over the sights |
 
 - **Same strength:** a finished word costs a zombie one word, whatever you hold. The guns differ in feel, in how much they hold, and in how long a reload takes.
 - **No beams:** every letter sends its own shot, which flies, hits and is gone.
@@ -286,9 +290,9 @@ Worn steel plates and old stencil paint, like equipment somebody saved from the 
 | Middle right | The three guns as small icons, always in view. The one in your hands sticks out with an orange edge. The mouse wheel, Tab or Alt changes it, and the names show for a moment, with the rounds left in each |
 | Bottom left | Radar: who is coming, from which side and how close. Red is near, a diamond is a master, a ring is about to attack, blue brackets mark your target. No signal while the lights are out |
 | Bottom middle | Ruler: how far you have moved to the left or right, in metres. The red part is where the next attack comes down |
-| Bottom right | **A hologram of your magazine.** It sways slowly over a small projector, and you see every round in it: two rows of cartridges, or the discs of light in the energy cell. Next to it the number left. It turns yellow when a third is left, and red near the end. During a reload the old magazine sinks away, a new one rises, and it counts up to full |
-| Upper middle, for a moment | A new level, with who is new in it, and **Level cleared** |
-| Under the crosshair | Current word: typed letters dim, next letter bright |
+| Bottom right | **Your rounds:** the gun's name, a large number for what is left, a small one for a full magazine, and a thin bar. It turns orange when a third is left, and red near the end. During a reload it says **Reloading**, and the bar fills up |
+| Upper middle, for a moment | **Level 4**, or **Level 4 cleared**. Nothing else |
+| Under the crosshair | Current word: typed letters dim, next letter bright. Letters that wait for the gun stay orange, with **Reloading** below them |
 | Above the ruler | A power-up, while it works |
 
 - The player number tells players with the same name apart. It gives nothing away: the transfer code can't be worked out from it.
@@ -477,7 +481,7 @@ A test page to rotate each zombie, switch variations, and view it in station lig
 - Heads follow you as you slide
 - Smooth blending between walking, flinching, attacking and falling
 - Zombies steer around pillars and each other and never overlap
-- They climb out of the train, drop from the stairway or rise from the water, as well as using the tunnel **[Added]**
+- They step out of the train, cross the free track and climb onto the platform, drop from the stairway or rise from the water, as well as using the tunnel **[Added]**
 
 ### 5.4 Attacks and dodging
 
@@ -511,6 +515,7 @@ Change any of these. Most are one number in `src/config/tuning.ts`.
 - **Real movement:** the zombies move with recordings of a real person's walks (the 100STYLE collection), bent and broken in the game to fit each type.
 - **Steel posts:** the station had no wall within reach, so a cut-off steel beam now stands at each end of the walkway. Your left hand leans on it when it is free. Both stay below your eyes, so they hide nobody.
 - **Other ways in:** 30% of zombies come from the train, the stairway or the water, never the first one, and only while at most one zombie is closer than 14 metres. Their words can be typed once you can see them.
+- **Nobody alive on the free track:** while the other train is on its way, nobody new comes from the old train or the water. If somebody is still crossing, the train waits for them.
 - **Danger mark:** your visor draws the danger area, with arrows towards the safe side.
 - **Lamp swing:** it sweeps your half of the walkway and 0.4 metres past the middle.
 - **A missed lunge:** the Brute hits the barricade and staggers back about 1.5 metres.
@@ -716,7 +721,7 @@ Change any of these. Most are one number in `src/config/tuning.ts`.
 - **New faces:** a new type comes when nobody else is around, and gets 5 seconds before the next zombie. At least 3 kills lie between two new types.
 - **Empty platform:** the next zombie then comes within 1.2 seconds, so fast typists never wait.
 - **Masters:** The Conductor hurries to 9 metres, so you don't wait for him.
-- **How many rounds:** you asked for the least in the pistol, but the steps you sent give the sniper rifle 5 rounds and the pistol 12. With 5 rounds the rifle would be reloaded after every word, so the pistol keeps its 12 and the rifles hold more.
+- **How many rounds:** 30, 45 and 18, half as many again as before. The reloads are about a quarter shorter, because you now see them more often between two zombies.
 - **The Hive waits for your magazine:** when it rears up over the barricade, a finished word holds it back even while the gun is being reloaded.
 - **The Hive needs room:** zombies in its way step aside.
 - **The Conductor's sentences:** there are 18, all in the style of station announcements.
@@ -778,31 +783,59 @@ Walkers and Runners get at least 3 variations each, as you will see them most.
 
 ### 8.3 Master deaths
 
-- **The Conductor:** its lamp shatters, every light in the station surges, and it falls onto the tracks as a ghost train roars past.
+- **The Conductor:** its lamp shatters, every light in the station surges and dies, and the ground begins to shake violently. The dead body trembles, stumbles towards the free track, and is swept away by the middle of a passing train: see 8.4.
 - **The Hive:** it loses its bodies one at a time, each a head or an upper half, which fly off and stay on the floor. With the last word everything seizes up and swells, and then it bursts: a blast of blood that runs over the floor, up the pillars and walls and onto your visor. What is left lies flat and still.
 
-Both play in slow motion, with the camera moving in closer and nothing able to hurt you: about 3 seconds for The Conductor, and 4.6 for The Hive.
+Both play in slow motion, with the camera moving in closer and nothing able to hurt you: about 8 seconds for The Conductor, until the train has taken the body away, and 4.6 for The Hive.
 
-### 8.4 Special moments [Added]
+### 8.4 The train
+
+Only the death of The Conductor calls it.
+
+All of it plays in slow motion. The times are your own seconds, for a Conductor who dies in the middle of the platform at 8 metres:
+
+| Time | What happens |
+|---|---|
+| 0 s | **The ground shakes.** The picture jolts, plaster and dust fall, lamps, cables and signs swing, bins and crates hop, and the barricade rattles. The lamps burn brighter and brighter, and go out for a moment |
+| 0 to 4 s | **The dead body can't stay in one place.** Shock after shock runs through it. Its arms fly about, it stumbles, drops to its knees and is thrown up again, always a little closer to the track |
+| About 2.5 s | **The train and the blue wave arrive together,** from behind you, at 100 kilometres per hour. The lamps fail, and only their light is left |
+| About 5.5 s | **The middle of the train strikes the body** as it topples against the carriages. This is the slowest moment. Its shoulders are torn away first and its legs swing after them, with sparks, lightning and blood |
+| Until 8 s | It is dragged along the side of the train and vanishes in the tunnel. The lamps come back, and time runs normally again |
+| About 9 s | Two red lamps grow smaller in the dark, and the ground is quiet |
+
+- **The blue electric wave** lies around all five carriages like a second skin. It has ragged crests along the roof, bright lines that swing along the sides, and veins of lightning that crawl over everything. It flutters more towards the end, rolls ahead of the front like the wave in front of a ship, and washes over the edge of the platform. Lightning jumps from it to the floor, the columns, the ceiling and the body.
+- **Five carriages, brightly lit and packed.** At every window and door zombies press their hands and faces against the glass, hammer on it and slide down it. You see them through the blue light. Nobody ever gets out: the places are worked out so that no hand can reach through, and a test checks each one.
+- **It lights up the station:** the blue light and the windows run along the floor, the columns and the ceiling, are mirrored in the puddles, and shine on the zombies on the platform.
+- **You hear it coming:** a growl deep in the ground, cracks in the walls and rattling steel, then a blow of air, the hum and crackle of a broken power line, a horn that sinks in pitch as it goes by, wheels on the rail joints, fists on glass, and 30 voices screaming.
+- **The old train** still stands behind it, and zombies still come from there.
+- **You, the camera and the walkway** are where they always were.
+- **With less flashing and less camera movement** the lamps stay on, there is no lightning, the wave and the train are much darker, and the picture hardly shakes.
+
+### 8.5 Special moments [Added]
 
 - **Close call:** shooting a zombie within 2 metres of the barricade triggers a half-second of slow motion.
 - **Multi-kill:** three kills within 2 seconds makes the lights pulse.
 
 Slow motion never delays or drops your typing.
 
-### 8.5 Gore and speed limits
+### 8.6 Gore and speed limits
 
 - **Full:** blood, detached parts, burn wounds
 - **Reduced:** no blood or torn-off limbs, and zombies turn to ash. A helmet still flies off, since that is only steel
 - Switch between them in the settings under **Blood and gore**, also in the middle of a run
 - At most 14 bodies remain at once, with the oldest removed first
 
-### 8.6 Choices made while building [Added]
+### 8.7 Choices made while building [Added]
 
 - **Every drop is different:** blood, acid and water break up into fine and heavy drops that don't all leave at once. First the word flares up on the skull, then the blood follows.
 - **Slow motion has a pause:** after a close call the next one waits 3 seconds. Otherwise a crowd at the barricade would slow everything down for good.
 - **The Brute kneels for 2.3 seconds** before its last word. It can't hurt you while it is down, so that is your chance.
-- **The Conductor leaves no body.** The ghost train throws it into the water between the rails.
+- **The Conductor leaves no body.** The train takes it along.
+- **The train goes the other way** than the old one once did: it comes from behind you and leaves into the tunnel, so you see the body being hit and carried off.
+- **The body gets there on its own feet.** Nothing pulls it through the air. The train waits until the body can be at the edge, so one that dies further from the track gives you a little more time.
+- **While time is slow nothing can hurt you,** and you can type on. The camera only stays on the body for as long as you leave the other words alone.
+- **Two Conductors who die together** get one train. If the second dies while it is still passing, one of its last carriages takes it along, or another train comes.
+- **No stutter when the lights go out:** the wide glow around the words cost a twentieth of a second over a crowd. It is drawn in a simpler way now.
 - **A Bloater swells for almost half a second** before it bursts. Its neighbours are hit when it bursts, not when you finish the word.
 - **The lights never flash more than three times a second,** however fast you kill.
 - **Slower computers no longer freeze.** When the game lowers its own graphics quality, it now prepares that in the background. Before, the picture could stand still for up to 10 seconds the first time.
@@ -960,7 +993,7 @@ Zombie sounds are directional, so you hear which side they're on, and duller the
 
 - **The score [Changed]:** composed for this game, and played by real instruments. It uses 62 recordings of single notes from two public domain libraries, VSCO 2 and VCSL (listed in CREDITS.md). `tools/score/compose.py` tunes them, puts them in a hall and mixes them into nine loops and one single blow. All share one tempo and one key, so they fit on top of each other
 - **It follows the danger:** calm it is as loud as the old music. Surrounded it is about 4 decibels louder, with trembling violins, low brass and big drums. The shots always stay in front
-- **Masters:** a blow of gong and brass when one appears. The Conductor has a train that can't be stopped, with a bell and screaming brakes. The Hive has neighbouring notes that never agree. The menus have an empty station at night
+- **Masters:** a blow of gong and brass when one appears. The Conductor has the rhythm of a train that can't be stopped, with a bell and screaming brakes. The Hive has neighbouring notes that never agree. The menus have an empty station at night
 - **Ambience:** dripping water, a draught, humming lamps, distant trains, and now and then a creak or a door far away
 - **Silence:** music and station fall silent for 1.6 seconds before a master appears **[Added]**
 
@@ -988,6 +1021,7 @@ Measured on this computer (28 and 29 December 2026) at 1920 × 1080 with ten zom
 | Laptop without a graphics card, Low | 30 frames per second | 34 (Intel UHD). It was 11 before this phase. With The Hive among the crowd 21, and 27 to 29 while it kills you |
 | Download before first play | Under 80 MB | 31 MB until the start page, 35 until you play, and 9 more while you play |
 | Time until the title, without the download | | 2 to 3.5 seconds on the first visit, 1.6 after that. It was 11.7 and 4.9. Without a graphics card 3.2 and 2.0 |
+| The train with everybody on board | Not noticeable | With nine zombies on the platform: 7.6 instead of 7.4 thousandths of a second per picture (RTX 4050, High, 1280 × 720). On the Intel UHD on Low it drops from 29 to 25 pictures a second while the train passes |
 | The blue wall with poison on it | Not noticeable | 0.5 to 1.5 thousandths of a second more per picture (RTX 4050, High), 2 to 4 (Intel UHD, Low) |
 | Standing still during the opening | Not noticeable | 0.7 seconds in total on the first visit, the longest 0.15. It was 6.8 and 2.7. After that 0.1 in total |
 | Browsers | Current Chrome, Edge and Firefox | Edge. Chrome is built on the same engine. **Firefox isn't tested yet:** it isn't installed here |
@@ -1002,15 +1036,15 @@ The start page only waits for what it shows. The guns, the other zombies, the ma
 - [ ] A full run in Firefox
 - [ ] Publishing to a web address, after you approve it
 
-The middle result of eleven simulated runs each, with the sniper rifle, measured again with levels and magazines:
+The middle result of eleven simulated runs each, with the sniper rifle, measured again with the new magazines and reload rules:
 
 | Words per minute | Easy | Normal | Hard |
 |---|---|---|---|
-| 20 | Level 4, 45 kills, 5.0 min | Level 3, 31 kills, 2.9 min | Level 3, 31 kills, 2.8 min |
-| 40 | Level 7, 103 kills, 11.4 min | Level 6, 86 kills, 8.1 min | Level 5, 66 kills, 5.6 min |
-| 60 | Level 10, 183 kills, 20.5 min | Level 8, 127 kills, 11.2 min | Level 7, 108 kills, 8.6 min |
-| 80 | Level 11, 223 kills, 23.3 min | Level 9, 166 kills, 14.3 min | Level 8, 142 kills, 10.4 min |
-| 100 | Level 12, 282 kills, 28.2 min | Level 10, 196 kills, 16.4 min | Level 9, 169 kills, 12.3 min |
+| 20 | Level 4, 47 kills, 5.1 min | Level 3, 31 kills, 3.0 min | Level 3, 33 kills, 3.2 min |
+| 40 | Level 7, 102 kills, 11.3 min | Level 6, 88 kills, 8.1 min | Level 5, 65 kills, 5.3 min |
+| 60 | Level 9, 165 kills, 16.9 min | Level 8, 135 kills, 11.7 min | Level 7, 105 kills, 8.2 min |
+| 80 | Level 11, 232 kills, 22.6 min | Level 10, 186 kills, 16.5 min | Level 8, 134 kills, 9.6 min |
+| 100 | Level 13, 318 kills, 29.2 min | Level 11, 230 kills, 18.9 min | Level 10, 192 kills, 14.3 min |
 
 Faster typing always gets you further. With the pistol the results are about the same: it is empty sooner, but ready again sooner.
 

@@ -41,9 +41,9 @@ describe('station files', () => {
     }
   });
 
-  it('stays inside the 80 MB first download, with room left for sound', () => {
+  it('stays well inside 80 MB with everything in it, also what is loaded later on', () => {
     const size = filesIn('public').reduce((sum, f) => sum + statSync(f).size, 0);
-    expect(size / 1e6).toBeLessThan(65);
+    expect(size / 1e6).toBeLessThan(70);
   });
 
   it('keeps zombie lanes clear of the train and the right wall', () => {

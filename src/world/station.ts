@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { QUALITY, pixelRatioFor, type Quality } from '../config/quality';
+import { EXPRESS, TRACK } from '../config/tuning';
 import { ASSETS, type Assets, type Textures } from './assets';
 import { Atmosphere, type Lamp } from './atmosphere';
 import { Barricade } from './barricade';
@@ -10,7 +11,7 @@ import { drawables, drawn, prepare, sendPictures, type Drawing } from './prepari
 import { loadReflections } from './reflections';
 import { shared } from './shared';
 import { pretendSimple, useSimple } from './simple';
-import { LIGHT_COLOURS, SURFACES, useBakedLight, type MaterialSpec } from './materials';
+import { LIGHT_COLOURS, letSwing, SURFACES, useBakedLight, type MaterialSpec } from './materials';
 
 interface StationInfo {
   lamps: { position: [number, number, number]; state: 'steady' | 'flicker' }[];
@@ -25,6 +26,8 @@ export class Station {
   readonly show = new LightShow();
   private readonly spots: THREE.SpotLight[] = [];
   private readonly points: { light: THREE.PointLight; group: Lamp['group']; full: number }[] = [];
+  /** Where the light of the wreck belongs. */
+  private readonly wreck = new THREE.Vector3();
   private readonly tubes: { material: THREE.MeshBasicMaterial; group: Lamp['group']; color: THREE.Color }[] = [];
   private readonly wet: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[] = [];
   /** The station's light at points in the air. Set once loaded. */
@@ -59,8 +62,8 @@ export class Station {
       model('station/station.glb'),
       json<StationInfo>('station/station.json'),
       json<Record<string, [number, number, number, number]>>('station/lightmaps.json'),
-      loadLightMap('hall'),
-      loadLightMap('things'),
+      lightOf('hall'),
+      lightOf('things'),
       textures.get('noise.png', false),
       textures.get('cracked_concrete_wall_diff.webp', true),
       loadReflections(binary('station/reflections.webp')),
@@ -94,7 +97,7 @@ export class Station {
         if (material.lightMap) return;
         material.lightMap = lights[atlas].map;
         await dress(material, spec, textures);
-        useBakedLight(material, spec.surface ?? 'plain', spec.grime ?? 0.5, lights[atlas].scale);
+        useBakedLight(material, spec.surface ?? 'plain', spec.grime ?? 0.5, lights[atlas].scale, atlas === 'things' ? 'stands' : HANGING.has(surface) ? 'hangs' : 'fixed');
       }),
     );
     this.scene.add(gltf.scene);
@@ -215,8 +218,40 @@ export class Station {
     shared.uLevels.value.set(levels.steady, levels.flicker, levels.train, levels.red);
     for (const spot of this.spots) spot.intensity = LAMP_POWER * levels.steady;
     for (const p of this.points) p.light.intensity = p.full * levels[p.group];
+    this.lightUpZombies();
     for (const t of this.tubes) t.material.color.copy(t.color).multiplyScalar(levels[t.group]);
     this.atmosphere?.update(dt, levels, this.show.rumble);
+  }
+
+  /**
+   * The lit train is there, with its front and its rear at these places along the track, or null once it is gone.
+   * `bright` is 1 as a rule, and `blue` is the light of the wave around it. The one for whom it is here is at `seen`.
+   */
+  passes(train: { readonly nose: number; readonly tail: number } | null, bright: number, blue: number, seen: THREE.Vector3 | null): void {
+    // It falls on the side of him that you see.
+    if (seen) this.lit.set(Math.max(seen.x - 0.5, TRACK.free + EXPRESS.half + 0.4), 2.5, seen.z + 1.5);
+    else this.lit.set(TRACK.free + EXPRESS.half + 0.3, 1.5, -6);
+    if (train) shared.uExpress.value.set(train.nose, train.tail, bright, bright);
+    else shared.uExpress.value.setScalar(0);
+    shared.uBlue.value = train ? blue : 0;
+  }
+
+  /** Where the light of the train comes from, for everyone who moves. */
+  private readonly lit = new THREE.Vector3();
+
+  /** The scenery knows where the lit train is. For everyone who moves, the lamp in the wreck goes over to it meanwhile, because one more would change every material. */
+  private lightUpZombies(): void {
+    const wreck = this.points.find(({ group }) => group === 'train');
+    if (!wreck) return;
+    const { light, full } = wreck;
+    const [nose, tail, bright] = shared.uExpress.value.toArray();
+    light.color.copy(bright > 0 ? BESIDE : LIGHT_COLOURS.train);
+    light.distance = bright > 0 ? 17 : WRECK_REACH;
+    if (bright === 0) light.position.copy(this.wreck);
+    else {
+      light.position.copy(this.lit).setZ(THREE.MathUtils.clamp(this.lit.z, nose, tail));
+      light.intensity = full * 7 * bright;
+    }
   }
 
   /** Prepares the materials of something new, without stopping the game. */
@@ -247,11 +282,16 @@ export class Station {
     if (surface === 'glass') {
       return new THREE.MeshStandardMaterial({ color: 0x9fb4b4, roughness: 0.12, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false });
     }
-    if (surface === 'tube_dead') return new THREE.MeshStandardMaterial({ color: 0x77807e, roughness: 0.35 });
+    if (surface === 'tube_dead') {
+      const dead = new THREE.MeshStandardMaterial({ color: 0x77807e, roughness: 0.35 });
+      letSwing(dead);
+      return dead;
+    }
     const group = /^tube_(steady|flicker|train|red)$/.exec(surface)?.[1] as Lamp['group'] | undefined;
     if (!group) return null;
     const color = LIGHT_COLOURS[group].clone().multiplyScalar(group === 'train' ? 5 : 9);
     const material = new THREE.MeshBasicMaterial({ color });
+    letSwing(material);
     this.tubes.push({ material, group, color });
     return material;
   }
@@ -286,7 +326,9 @@ export class Station {
     info.train.forEach((p, i) => {
       const position = at(p);
       lamps.push({ position, group: 'train' });
-      if (i === 1) point(position.clone().add(new THREE.Vector3(1.3, -0.7, 0)), 'train', 7, 9);
+      if (i !== 1) return;
+      this.wreck.copy(position).add(new THREE.Vector3(1.3, -0.7, 0));
+      point(this.wreck, 'train', 7, WRECK_REACH);
     });
     const red = at(info.red);
     lamps.push({ position: red, group: 'red' });
@@ -310,8 +352,13 @@ export class Station {
 
 const drawnIn = (parts: readonly THREE.Object3D[], leaveOut: readonly THREE.Object3D[] = []): THREE.Object3D[] => parts.flatMap((part) => drawn(part, leaveOut));
 
+/** What lamps, cables and signs under the ceiling are made of. */
+const HANGING: ReadonlySet<string> = new Set(['rubber', 'steel', 'enamel', 'signs', 'rust']);
 /** Matches the strength of the lamps used in Blender. */
 const LAMP_POWER = 31.8;
+/** How far the lamp in the wreck shines, in metres, and the colour of a lit train's windows. */
+const WRECK_REACH = 9;
+const BESIDE = new THREE.Color(0.5, 0.95, 1.05);
 
 export function resizeShadow(light: THREE.SpotLight, size: number): void {
   if (light.shadow.mapSize.x === size) return;
@@ -327,7 +374,7 @@ function splitName(materialName: string, mesh: THREE.Object3D): [string, string]
   return [named?.name.split('__')[0] ?? 'hall', materialName];
 }
 
-async function dress(material: THREE.MeshStandardMaterial, spec: MaterialSpec, textures: Textures): Promise<void> {
+export async function dress(material: THREE.MeshStandardMaterial, spec: MaterialSpec, textures: Textures): Promise<void> {
   material.color.set(spec.color ?? 0xffffff).multiplyScalar(spec.gain ?? 1);
   material.roughness = spec.roughness ?? 1;
   material.metalness = spec.metalness ?? (spec.texture ? 1 : 0);
@@ -343,12 +390,14 @@ async function dress(material: THREE.MeshStandardMaterial, spec: MaterialSpec, t
   material.normalScale.setScalar(spec.relief ?? 1);
 }
 
-/** Packs the four light groups of one map into the red, green, blue and alpha of a single texture. */
-async function loadLightMap(atlas: string): Promise<THREE.Texture> {
+const lightOf = (atlas: string) => loadLightMap(['steady', 'flicker', 'train', 'red'].map((group) => `station/${atlas}_${group}.webp`));
+
+/** Packs up to four light maps into the red, green, blue and alpha of a single texture. */
+export async function loadLightMap(files: readonly string[]): Promise<THREE.Texture> {
   const images = await Promise.all(
-    ['steady', 'flicker', 'train', 'red'].map(async (group) => {
-      const response = await fetch(`${ASSETS}station/${atlas}_${group}.webp`);
-      if (!response.ok) throw new Error(`Could not load the ${atlas} ${group} light map`);
+    files.map(async (file) => {
+      const response = await fetch(ASSETS + file);
+      if (!response.ok) throw new Error(`Could not load the light map ${file}`);
       return createImageBitmap(await response.blob(), { colorSpaceConversion: 'none' });
     }),
   );

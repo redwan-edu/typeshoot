@@ -39,11 +39,11 @@ describe('slow motion', () => {
 
   it('is not cut off by a shorter one', () => {
     const slow = new SlowMotion();
-    slow.start(SLOW.master);
+    slow.start(SLOW.hive);
     slow.update(1);
     slow.start(SLOW.close);
     slow.update(1);
-    expect(slow.pace).toBeCloseTo(SLOW.master.slowest);
+    expect(slow.pace).toBeCloseTo(SLOW.hive.slowest);
   });
 
   it('comes with a kill right in front of you, but not with every one in a crowd', () => {
@@ -111,7 +111,8 @@ describe('the end of a master', () => {
     expect(sim.pace).toBeCloseTo(slow.slowest);
     run(sim, slow.safe - slow.lasts + 0.3);
     expect(sim.strikes).toBe(0);
-    // And after that they do again.
+    // And after that they do again. The Conductor's end only comes with the train.
+    if (kind === 'conductor') while (sim.pace < 1) (run(sim, 0.05), expect(sim.strikes).toBe(0));
     run(sim, 8);
     expect(sim.strikes).toBeGreaterThan(0);
   });

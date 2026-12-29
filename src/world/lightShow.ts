@@ -18,6 +18,8 @@ export class LightShow {
   readonly levels: LightLevels = { steady: 1, flicker: 1, train: 1, red: 0.6 };
   /** Strength of a passing train's rumble, 0 to 1. */
   rumble = 0;
+  /** How hard the ground shakes for another reason, 0 to 1. */
+  quake = 0;
 
   /** 1 while the whole station is dark. */
   blackout = 0;
@@ -79,7 +81,7 @@ export class LightShow {
 
   /** Far too much current: everything burns up brightly, then all of it goes out for a moment. */
   surge(): void {
-    this.swells = { time: 0, lasts: 1.5, by: this.gentle ? 0.3 : 2.1, dies: !this.gentle };
+    this.swells = { time: 0, lasts: SURGES, by: this.gentle ? 0.3 : 2.1, dies: !this.gentle };
   }
 
   private get boost(): number {
@@ -96,7 +98,7 @@ export class LightShow {
     if (t < 1) return;
     this.bright = 0;
     this.swells = null;
-    if (swells.dies) this.goDark(0.55);
+    if (swells.dies) this.goDark(0.28);
   }
 
   /** A group of lamps dies. */
@@ -114,7 +116,7 @@ export class LightShow {
     this.off.clear();
     this.swells = null;
     this.bright = 0;
-    this.darkFor = this.blackout = 0;
+    this.darkFor = this.blackout = this.quake = 0;
     for (const group of Object.keys(this.power) as (keyof LightLevels)[]) {
       if (this.power[group] < 1) this.levels[group] = 1;
       this.power[group] = 1;
@@ -159,7 +161,7 @@ export class LightShow {
   private updateRumble(dt: number): void {
     this.rumbleFor = Math.max(0, this.rumbleFor - dt);
     const done = 1 - this.rumbleFor / RUMBLE_TIME;
-    this.rumble = this.rumbleFor > 0 ? Math.sin(done * Math.PI) : 0;
+    this.rumble = Math.max(this.quake, this.rumbleFor > 0 ? Math.sin(done * Math.PI) : 0);
     this.levels.steady = (1 - this.rumble * (this.gentle ? 0.12 : 0.18 + 0.12 * Math.sin(this.time * 9))) * this.power.steady * this.boost;
   }
 
@@ -169,3 +171,5 @@ export class LightShow {
 }
 
 const RUMBLE_TIME = 5;
+/** Seconds that far too much current flows before the lamps give out. */
+export const SURGES = 0.95;

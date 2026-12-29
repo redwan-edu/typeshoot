@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import type { Gore } from '../config/settings';
-import { PLATFORM, type ZombieKind } from '../config/tuning';
+import { EXPRESS, PLATFORM, TRACK, type ZombieKind } from '../config/tuning';
 import { smooth } from '../player/motion';
 import { deathOf, type Beat, type Death } from './deaths';
 import type { Ending } from './falls';
 import { ENDS } from './hive';
 import type { Surroundings } from './puppet';
-import { WATER, type Ball } from './ragdoll';
+import { SIDE, WATER, type Ball, type Passing } from './ragdoll';
 import type { ZombieView } from './zombieView';
 
 /** Seconds a body takes to sink into the floor, once there are too many. */
@@ -26,8 +26,10 @@ export interface BodyEvents {
   smoulders(at: THREE.Vector3): void;
   /** Acid boils here. */
   sizzles(at: THREE.Vector3): void;
-  /** One of the things that make up its death. `at` is where it happens. */
-  beat(beat: Beat, view: ZombieView, at: THREE.Vector3): void;
+  /** One of the things that make up its death. `at` is where it happens, and `force` from 0 to 1 how hard. */
+  beat(beat: Beat, view: ZombieView, at: THREE.Vector3, force: number): void;
+  /** It is dragged along the side of the train, and touches it here. */
+  grinds(at: THREE.Vector3): void;
   /** Something that came off hits the floor: an arm, or a `stiff` helmet. */
   pieceLands(at: THREE.Vector3, force: number, stiff: boolean): void;
   /** It falls into the water between the rails. */
@@ -36,10 +38,18 @@ export interface BodyEvents {
   crumbles(at: THREE.Vector3): void;
 }
 
-/** Where The Conductor comes down: between the rails, in front of the train that stands there. */
-const TRACKS = { x: -5.9, wreck: -4.7, nearest: -1.3 } as const;
-/** Seconds he is in the air. */
-const TAKEN = 0.72;
+/** The train always comes for The Conductor. If not, he sinks like everyone else after this many seconds. */
+const LEFT_BEHIND = 25;
+/** Beyond this nobody can see what hangs on the train. */
+const LOST = -46;
+
+/** The train on the free track, once a tall zombie has died. */
+export interface Running {
+  /** Where its front is along the track, in the station's coordinates. Null while it hasn't set out. */
+  readonly nose: number | null;
+  /** Seconds until it strikes this body, which is at `z` along the track now. Null if it doesn't come for it. */
+  arrives(id: number, z: number): number | null;
+}
 
 /** One dead zombie. */
 class Corpse {
@@ -57,6 +67,7 @@ class Corpse {
   private bled = false;
   private nextSpurt = 0;
   private pulse = 0;
+  private struck = false;
 
   constructor(readonly view: ZombieView, about: Ending, private readonly gore: Gore, private readonly random: () => number) {
     const { puppet, model } = view;
@@ -78,8 +89,45 @@ class Corpse {
   }
   private heap: readonly Ball[] | null = null;
 
+  /** Lies where the train will come. */
+  private get onTrack(): boolean {
+    return Math.abs(this.middle.x - TRACK.free) < EXPRESS.half + 0.5;
+  }
+
+  /** The train strikes The Conductor with its side, and takes everyone else who lies on the track along on its front. Returns what his body needs to know about it. */
+  private meet({ nose, arrives }: Running): Passing | null {
+    const { middle, view } = this;
+    const { ragdoll } = view.puppet;
+    if (!ragdoll) return null;
+    if (view.model.name === 'conductor') {
+      const eta = ragdoll.caught ? 0 : arrives(view.id, middle.z);
+      return eta === null ? null : { nose, eta };
+    }
+    if (nose === null || !(ragdoll.carried || (this.onTrack && nose > middle.z - 1.5 && nose < middle.z + 4))) return null;
+    return { nose, eta: 0 };
+  }
+
+  /** What the train and the shaking ground have done to it. */
+  private report(dt: number, events: BodyEvents): void {
+    const { view, middle } = this;
+    const { ragdoll } = view.puppet;
+    if (!ragdoll) return;
+    for (const force of ragdoll.stagger?.shocks.splice(0) ?? []) events.beat('jolted', view, point.copy(middle).setY(0.1), force);
+    if (!this.struck && (ragdoll.caught || ragdoll.carried)) {
+      this.struck = true;
+      events.beat('taken', view, point.copy(ragdoll.part('chest') ?? middle), 1);
+    }
+    if (!ragdoll.caught || middle.z < -30) return;
+    this.grindIn -= dt;
+    if (this.grindIn > 0) return;
+    this.grindIn = 0.012;
+    const part = ragdoll.part(TOUCHES[Math.floor(this.random() * TOUCHES.length)]!);
+    if (part) events.grinds(point.copy(part).setX(SIDE + 0.02));
+  }
+  private grindIn = 0;
+
   /** Returns false once it is gone. */
-  update(dt: number, others: readonly Ball[], light: Surroundings, eye: THREE.Vector3, events: BodyEvents): boolean {
+  update(dt: number, others: readonly Ball[], light: Surroundings, eye: THREE.Vector3, events: BodyEvents, running: Running | null): boolean {
     const { view, middle } = this;
     const { name } = view.model;
     this.time += dt;
@@ -88,16 +136,17 @@ class Corpse {
     this.decay(name, dt, events);
     if (this.sinking !== null) this.sinking += dt;
     const t = Math.min(1, (this.sinking ?? 0) / SINKS);
-    view.puppet.lie(dt, others, DEEP * t * t);
+    view.puppet.lie(dt, others, DEEP * t * t, running && this.meet(running));
+    this.report(dt, events);
     view.moveLoose(dt, others, eye, DEEP * t * t);
-    if (t >= 1 || view.ash >= 1) return false;
+    if (t >= 1 || view.ash >= 1 || middle.z < LOST) return false;
     const { ragdoll } = view.puppet;
     if (ragdoll) middle.set(ragdoll.middle.at.x, 0, ragdoll.middle.at.z);
     const chest = ragdoll?.part('chest') ?? ragdoll?.middle.at ?? middle;
     view.lie(dt, light, eye, middle, events.smoulders);
     if (view.ash > 0) this.scatter(dt, events);
     if (this.time < this.death.stands) return true;
-    const low = ragdoll ? chest.y < 0.42 : this.time > this.death.stands + 0.36;
+    const low = ragdoll ? chest.y < 0.42 && !ragdoll.stagger && !ragdoll.caught : this.time > this.death.stands + 0.36;
     if (low && !this.down) {
       const wet = chest.x < PLATFORM.left && chest.y < WATER + 0.3;
       // On the way down to the rails it is not there yet.
@@ -118,9 +167,8 @@ class Corpse {
 
   /** Something happens to its body. */
   private play({ beat }: Death['beats'][number], events: BodyEvents): void {
-    const { view, middle } = this;
+    const { view } = this;
     const { puppet } = view;
-    const { ragdoll } = puppet;
     point.copy(view.forehead);
     if (beat === 'throat') puppet.joint('throat', point);
     else if (beat === 'bursts') puppet.joint('spine_3', point);
@@ -128,17 +176,11 @@ class Corpse {
     else if (beat === 'caves' || beat === 'wave') point.copy(puppet.group.position);
     else if (beat === 'swells') point.copy(puppet.group.position).y += MASS;
     else if (beat === 'ash') view.crumble();
-    else if (beat === 'taken') {
-      // Off to the rails, clear of the train that stands on them.
-      const [x, z] = [middle.x, middle.z];
-      const crossing = Math.min(1, Math.max(0.35, (x - PLATFORM.left + 0.45) / (x - TRACKS.x)));
-      const to = Math.min(TRACKS.nearest, Math.max(z + (TRACKS.wreck - z) / crossing, -3));
-      ragdoll?.fling(out.set((TRACKS.x - x) / TAKEN, 2.7, (to - z) / TAKEN));
-    } else if (beat === 'erupts') {
+    else if (beat === 'erupts') {
       this.flyApart(events);
       point.copy(puppet.group.position).y += MASS;
     }
-    events.beat(beat, view, point);
+    events.beat(beat, view, point, 1);
   }
 
   /** Every body that is still a part of The Hive is blown out of the ring, some of them without their heads. */
@@ -233,15 +275,15 @@ export class Bodies {
   }
 
   /** `keep` lists the bodies that stay. The others sink into the floor. */
-  update(dt: number, keep: ReadonlySet<number>, light: Surroundings, eye: THREE.Vector3, events: BodyEvents): void {
+  update(dt: number, running: Running | null, keep: ReadonlySet<number>, light: Surroundings, eye: THREE.Vector3, events: BodyEvents): void {
     for (const corpse of this.all) {
-      if (corpse.sinking === null && !corpse.burns && !keep.has(corpse.view.id) && corpse.time > 1.6) {
+      if (corpse.sinking === null && !corpse.burns && !keep.has(corpse.view.id) && corpse.time > (corpse.view.model.name === 'conductor' ? LEFT_BEHIND : 1.6)) {
         corpse.sinking = 0;
         // Whoever lies on it comes down with it.
         for (const { view } of this.near(corpse)) view.puppet.ragdoll?.wake();
       }
       const others = corpse.view.puppet.ragdoll?.still ? NONE : this.near(corpse).flatMap((c) => c.balls);
-      if (corpse.update(dt, others, light, eye, events)) continue;
+      if (corpse.update(dt, others, light, eye, events, running)) continue;
       corpse.view.dispose();
       this.all = this.all.filter((c) => c !== corpse);
     }
@@ -266,6 +308,12 @@ export class Bodies {
     return this.all.length;
   }
 
+  /** The chest of the tall one for whom the train is here, for as long as you can see him. `struck` is only for somebody whom it has struck. */
+  tallOne(struck: boolean): THREE.Vector3 | null {
+    for (const { view: { puppet: { ragdoll } }, middle } of this.all) if (ragdoll && (ragdoll.caught || (!struck && ragdoll.stagger)) && middle.z > -32) return ragdoll.part('chest') ?? null;
+    return null;
+  }
+
   clear(): void {
     for (const { view } of this.all) view.dispose();
     this.all = [];
@@ -277,6 +325,8 @@ export class Bodies {
   }
 }
 
+/** What touches the side of the train. */
+const TOUCHES = ['shoulder_l', 'shoulder_r', 'chest', 'hip_l', 'hip_r', 'knee_l', 'knee_r', 'elbow_r', 'ankle_l'] as const;
 /** Height of the middle of The Hive, in metres. */
 const MASS = 0.72;
 /** What is left of The Hive lies flat: x, y, z and size of what others can climb on. */

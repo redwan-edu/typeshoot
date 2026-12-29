@@ -63,6 +63,9 @@ describe('sounds', () => {
       sounds.swells(0.2 + level, side);
       for (const kind of Object.keys(ZOMBIES) as ZombieKind[]) (sounds.dies(kind, side), sounds.wounded(kind, 2, side), sounds.voice(kind, side, level * 14), sounds.master(kind));
       sounds.clank(level, side);
+      sounds.jolt(level, side);
+      sounds.quake(0.5 + level * 6);
+      sounds.current(0.1 + level, 0.5 + level * 5);
       sounds.surge(0.5 + level, side);
       for (const steel of [false, true]) sounds.fall(level, steel, side, 0.5 + level * 12);
       sounds.lampOut(side);
@@ -86,7 +89,8 @@ describe('sounds', () => {
     sounds.shockwave();
     sounds.spree();
     sounds.slow(0.5 + level);
-    sounds.ghostTrain(0.5 + level);
+    sounds.blast(0.3 + level);
+    sounds.express(0.3 + level, 1 + level);
     sounds.splash();
     for (const line of [0, 1, 6]) sounds.tally(line);
     for (const chosen of [true, false]) sounds.menu(chosen);
@@ -96,6 +100,24 @@ describe('sounds', () => {
     for (const side of sides) (sounds.ambience.sparks(side), sounds.ambience.drip(3, side, level * 12));
     sounds.ambience.volume = Math.min(1, level);
     sounds.volume = Math.min(1, level);
+  });
+
+  it('make the train in small portions, so that no picture has to wait for it', () => {
+    const calm = { strikes: 0, breath: 0, muffled: 0, dead: false };
+    for (let i = 0; i < 90; i++) sounds.update(calm, 0);
+    let before = started;
+    sounds.express(0.5, 3);
+    const portions = [started - before];
+    for (let i = 0; i < 30; i++) {
+      before = started;
+      sounds.update(calm, 0);
+      portions.push(started - before);
+    }
+    expect(Math.max(...portions)).toBeLessThan(45);
+    // The horn and the wheels come at once, and all of it is there in a third of a second.
+    expect(portions[0]).toBeGreaterThan(10);
+    expect(portions.slice(20)).toEqual(portions.slice(20).map(() => 0));
+    expect(portions.reduce((sum, n) => sum + n, 0)).toBeGreaterThan(150);
   });
 
   it('breathe, beat and muffle through a whole run', () => {

@@ -12,7 +12,8 @@ export type Beat =
   | 'bursts'
   /** The Conductor's lamp shatters. */
   | 'lamp'
-  /** The ghost train takes The Conductor along. */
+  /** The shaking ground jolts The Conductor's body, and the side of the train strikes it and takes it along. */
+  | 'jolted'
   | 'taken'
   /** The last of The Hive's bodies is dead: all of it seizes up, and blood shoots out of every wound. */
   | 'swells'
@@ -35,8 +36,6 @@ export interface Death {
 /** Seconds a Bloater swells before it bursts, and a Screamer's head holds together. */
 export const SWELLS = 0.42;
 const CRACKS = 0.36;
-/** When the ghost train reaches The Conductor. Everything around it is slowed down by then: see SLOW. */
-export const TRAIN_COMES = 0.4;
 /** Seconds The Hive swells before it bursts. Time is slowed down by then, so you see it coming. */
 export const ERUPTS = 0.42;
 /** From when the heap starts to come down until it hits the floor. */
@@ -57,7 +56,7 @@ export function deathOf(kind: ZombieKind, about: Ending, random: () => number, g
     case 'bloater':
       return { stands: SWELLS, fall, beats: [{ at: SWELLS, beat: 'bursts' }, ...ash(SWELLS + ASH * 0.6)] };
     case 'conductor':
-      return { stands: 0, fall, beats: [{ at: 0, beat: 'lamp' }, { at: TRAIN_COMES, beat: 'taken' }] };
+      return { stands: 0, fall, beats: [{ at: 0, beat: 'lamp' }] };
     case 'hive':
       return {
         stands: ERUPTS, fall,

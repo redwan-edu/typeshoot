@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { PLATFORM, SLOW, ZOMBIES, type ZombieKind } from '../src/config/tuning';
+import { EXPRESS, PILLARS, PLATFORM, SLOW, ZOMBIES, type ZombieKind } from '../src/config/tuning';
+import { Express } from '../src/core/express';
 import { deathOf } from '../src/zombies/deaths';
 import { fallOf } from '../src/zombies/falls';
 import { LoosePiece } from '../src/zombies/loosePiece';
-import { WATER, type Fall } from '../src/zombies/ragdoll';
+import { SIDE, type Fall, type Ragdoll } from '../src/zombies/ragdoll';
 import type { TornPiece } from '../src/zombies/zombieModel';
 import { LightShow, MIN_FLASH_GAP } from '../src/world/lightShow';
 import { puppetOf, seeded } from './puppets';
@@ -84,20 +85,78 @@ describe('a body that keeps its speed', () => {
 });
 
 describe('The Conductor', () => {
-  it.each([[0, 8], [1.5, 8], [-1.5, 8], [0, 16], [0, 3]])('is thrown into the water between the rails, from x %d at %d m', (x, distance) => {
-    let thrown = false;
-    const { end } = die('conductor', 5, {
-      x, distance, seconds: 5,
-      then: (t, { ragdoll }) => {
-        if (thrown || t < 0.4) return;
-        thrown = true;
-        const { at } = ragdoll!.middle;
-        ragdoll!.fling(new THREE.Vector3((-5.9 - at.x) / 0.72, 2.7, (-3 - at.z) / 0.72));
-      },
+  const PLACES = [[0, 8], [1.5, 8], [-1.5, 8], [-1.7, 9], [-1.6, 17.6], [0, 16], [3, 3]] as const;
+  /** The whole scene as the game plays it: his body, the train, and the slow motion. Calls you back after every step. */
+  function scene(x: number, distance: number, seed: number, each: (ragdoll: Ragdoll, express: Express, own: number) => void, held = 0): void {
+    const puppet = puppetOf('conductor', seed);
+    const random = seeded(seed * 31 + 1);
+    puppet.update({ x, distance, facing: 0, eye: EYE }, STEP);
+    puppet.die(fallOf('conductor', { forward: false, speed: 0.3, side: 0.3, blown: false }, random), random);
+    const express = new Express();
+    express.call({ id: 1, x, distance });
+    const ragdoll = puppet.ragdoll!;
+    for (let own = 0; own < 9 + held; own += STEP) {
+      const dt = STEP * express.pace;
+      express.update(dt, own >= held);
+      const eta = express.arrives(1, -ragdoll.middle.at.z);
+      puppet.lie(dt, [], 0, eta === null ? null : { nose: express.nose === null ? null : -express.nose, eta });
+      each(ragdoll, express, own);
+    }
+  }
+
+  it.each(PLACES)('is shaken over to the track, past every column, and struck by the middle of the train, from x %d at %d m', (x, distance) => {
+    for (const seed of [2, 5]) {
+      let struck: { at: THREE.Vector3; behind: number; z: number } | null = null;
+      let shocks = 0;
+      let last: THREE.Vector3 | null = null;
+      scene(x, distance, seed, (ragdoll, express, own) => {
+        const { at } = ragdoll.middle;
+        for (const p of PILLARS) expect(Math.abs(at.x - p.x) < p.halfSize && Math.abs(at.z + p.distance) < p.halfSize, `in a column after ${own.toFixed(2)} s`).toBe(false);
+        shocks += ragdoll.stagger?.shocks.splice(0).length ?? 0;
+        if (ragdoll.caught) {
+          struck ??= { at: ragdoll.part('chest')!.clone(), behind: ragdoll.part('chest')!.z + express.nose!, z: at.z };
+          return;
+        }
+        // Nothing pulls him through the air: his feet stay on the ground, and he never moves faster than somebody who stumbles.
+        const feet = Math.min(ragdoll.part('ankle_l')!.y, ragdoll.part('ankle_r')!.y);
+        if (own > 0.1) expect(feet, `off the ground after ${own.toFixed(2)} s`).toBeLessThan(0.75);
+        if (last) expect(Math.hypot(at.x - last.x, at.z - last.z) / (STEP * express.pace)).toBeLessThan(9);
+        last = at.clone();
+      });
+      expect(shocks).toBeGreaterThanOrEqual(4);
+      expect(struck).not.toBeNull();
+      const { at, behind, z } = struck!;
+      expect(at.x).toBeLessThan(PLATFORM.left + 0.4);
+      expect(Math.abs(z + distance)).toBeLessThan(2.2);
+      expect(behind).toBeGreaterThan(EXPRESS.long * 1.5);
+      expect(behind).toBeLessThan(EXPRESS.long * 3);
+    }
+  });
+
+  it.each(PLACES)('is swept away along the side of the train until he is out of sight, from x %d at %d m', (x, distance) => {
+    let end = 0;
+    scene(x, distance, 5, (ragdoll) => {
+      if (!ragdoll.caught) return;
+      const chest = ragdoll.part('chest')!;
+      end = chest.z;
+      if (ragdoll.caught.time < 0.35 || chest.z < -40) return;
+      // He hangs on its side, and is neither inside it nor back on the platform.
+      expect(chest.x).toBeGreaterThan(SIDE - 0.15);
+      expect(chest.x).toBeLessThan(PLATFORM.left + 0.3);
+      expect(chest.y).toBeGreaterThan(0.3);
+      expect(chest.y).toBeLessThan(2.95);
     });
-    expect(end.x).toBeLessThan(PLATFORM.left);
-    expect(end.y).toBeLessThan(WATER);
-    expect(end.z).toBeLessThan(0);
+    expect(end).toBeLessThan(-40);
+  });
+
+  it('keeps on shaking where he is while somebody holds the train up', () => {
+    let struck = 0;
+    scene(0, 8, 5, (ragdoll, express, own) => {
+      if (own < 4) expect(express.nose).toBeNull();
+      if (ragdoll.caught) struck ||= own;
+      else expect(ragdoll.middle.at.x).toBeGreaterThan(SIDE);
+    }, 4);
+    expect(struck).toBeGreaterThan(4);
   });
 });
 

@@ -5,8 +5,8 @@ import { makeHall } from './hall';
 import { Music, type MusicState } from './music';
 import type { Mark } from '../player/reload';
 import { speakers } from './speakers';
-import { breaths, type Breath } from './voices';
-import { POISON, STRIKES, type AttackKind, type Floor, type PowerKind, type ZombieKind } from '../config/tuning';
+import { breaths, locked, type Breath } from './voices';
+import { EXPRESS, POISON, STRIKES, type AttackKind, type Floor, type PowerKind, type ZombieKind } from '../config/tuning';
 
 /** A sound that starts at once and dies away. Times in seconds, `pan` from -1 (left) to 1 (right). */
 interface Shape {
@@ -18,6 +18,8 @@ interface Shape {
   pan?: number;
   /** How much of it echoes through the hall. */
   hall?: number;
+  /** Goes through this instead of straight to your ears. */
+  into?: AudioNode;
 }
 interface Hiss extends Shape {
   filter: BiquadFilterType;
@@ -38,6 +40,10 @@ const PLATE = [317, 541, 823, 1290, 1873];
 const HEAVY_METAL = [142, 263, 417, 733, 1183, 1920];
 /** The laser rifle fires several bolts for each letter. */
 const BOLTS = WEAPONS.blaster.shot;
+/** So many voices scream while the train goes by. */
+const SCREAMS = 30;
+/** Its sound has far more parts than can be made between two pictures. So many are made at a time. */
+const AT_ONCE = 5;
 /** So many different bangs per gun, so that no two shots in a row are the same. */
 const TAKES = 3;
 /** How loud each gun is, and how much of it comes back from the walls. */
@@ -77,6 +83,8 @@ export class Sounds {
   private lastShot = 0;
   private beatIn = 0;
   private lastBreath = 0;
+  /** Parts of a long sound that are still to be made, one for each picture. */
+  private readonly waiting: (() => void)[] = [];
 
   constructor(private readonly context: BaseAudioContext, private readonly random: () => number = Math.random, to: AudioNode = context.destination) {
     const c = context;
@@ -416,6 +424,12 @@ export class Sounds {
     this.hiss({ filter: 'bandpass', freq: up ? 900 : 1500, to: up ? 1900 : 700, q: 0.7, gain: 0.16, attack: 0.05, decay: 0.12 });
     this.hiss({ filter: 'highpass', freq: 3400, gain: 0.16, attack: 0.001, decay: 0.014, delay: up ? 0.17 : 0.02 });
     this.tone({ freq: up ? 1450 : 1100, gain: 0.05, attack: 0.001, decay: 0.03, delay: up ? 0.17 : 0.02 });
+  }
+
+  /** A key while the gun is still open: a dry little click, so you know it was heard. */
+  notReady(): void {
+    this.hiss({ filter: 'bandpass', freq: 3100, q: 2, gain: 0.16, attack: 0.001, decay: 0.014 });
+    this.tone({ freq: 640, to: 420, gain: 0.05, attack: 0.001, decay: 0.03 });
   }
 
   /** A wrong letter: the gun sparks and clicks. */
@@ -782,30 +796,146 @@ export class Sounds {
     this.tone({ freq: 90, to: 28, gain: 0.7, attack: 0.002, decay: 0.7, delay: seconds, hall: 0.9 });
   }
 
-  /** A train that is not there comes out of the tunnel. It takes The Conductor along after `seconds`, and is past you soon after. */
-  ghostTrain(seconds: number): void {
-    const past = seconds + 0.35;
-    // The horn sinks in pitch as it goes by.
-    for (const freq of [233, 277, 349]) {
-      this.tone({ wave: 'sawtooth', freq: freq * 1.05, gain: 0.075, attack: 0.35, decay: past - 0.35, pan: -0.45, hall: 1 });
-      this.tone({ wave: 'sawtooth', freq: freq * 0.9, to: freq * 0.86, gain: 0.07, attack: 0.03, decay: 1.4, delay: past, pan: -0.7, hall: 1 });
+  /**
+   * The shockwave comes along the track from behind you. It is beside you after `here` seconds: a rush of air that swells
+   * and breaks, and then water that comes down again.
+   */
+  blast(here: number): void {
+    const near = -0.75;
+    this.tone({ freq: 31, to: 52, gain: 0.8, attack: here, decay: 0.12, pan: near * 0.5, hall: 0.8 });
+    this.hiss({ filter: 'bandpass', freq: 260, to: 2600, q: 0.8, gain: 0.55, attack: here, decay: 0.07, pan: near, hall: 0.7 });
+    this.tone({ freq: 88, to: 17, gain: 1, attack: 0.003, decay: 1.1, delay: here, pan: near * 0.5, hall: 1 });
+    this.hiss({ filter: 'lowpass', freq: 6400, to: 130, gain: 1, attack: 0.002, decay: 0.55, delay: here, pan: near, hall: 1 });
+    this.hiss({ filter: 'highpass', freq: 3600, gain: 0.5, attack: 0.001, decay: 0.05, delay: here, pan: near, hall: 0.9 });
+    // It runs away down the track.
+    this.hiss({ filter: 'bandpass', freq: 2100, to: 210, q: 0.7, gain: 0.55, attack: 0.05, decay: 1.7, delay: here + 0.04, pan: near * 0.45, hall: 1 });
+    this.hiss({ filter: 'bandpass', freq: 3300, to: 1500, q: 0.5, gain: 0.3, attack: 0.18, decay: 1.2, delay: here + 0.1, pan: near, hall: 0.5 });
+    for (let i = 0; i < 26; i++) this.drop(here + 0.35 + this.random() * 1.7, 0.09, near + this.random() * 0.9 - 0.3);
+    // Whatever hangs loose rattles.
+    for (let i = 0; i < 7; i++) this.tone({ freq: PLATE[i % 5]! * (0.9 + this.random() * 0.2), gain: 0.07, attack: 0.001, decay: 0.2, delay: here + 0.03 + this.random() * 0.45, pan: this.random() * 1.4 - 0.7, hall: 0.6 });
+  }
+
+  /** The ground shakes for so many seconds: a growl far below, cracks in the walls, and everything loose rattles. */
+  quake(seconds: number): void {
+    // It comes in waves that run into each other, so it never fades out before its time.
+    for (let t = 0, i = 0; t < seconds - 0.3; t += 0.62, i++) {
+      const strong = (i === 0 ? 1.15 : 0.7 + 0.3 * this.random()) * Math.min(1, (seconds - t) / 1.2);
+      const lasts = 1.25 + this.random() * 0.5;
+      this.tone({ freq: 26 + this.random() * 6, to: 33, gain: 0.52 * strong, attack: i === 0 ? 0.05 : 0.3, decay: lasts, delay: t, hall: 0.7 });
+      this.tone({ wave: 'triangle', freq: 44, to: 37, gain: 0.24 * strong, attack: 0.2, decay: lasts, delay: t, pan: this.random() - 0.5, hall: 0.8 });
+      this.hiss({ filter: 'lowpass', freq: 170, to: 95, gain: 0.62 * strong, attack: i === 0 ? 0.04 : 0.28, decay: lasts, delay: t, hall: 0.6 });
+      this.hiss({ filter: 'bandpass', freq: 460, to: 260, q: 0.7, gain: 0.2 * strong, attack: 0.25, decay: lasts, delay: t, pan: this.random() - 0.5, hall: 0.8 });
     }
-    this.hiss({ filter: 'lowpass', freq: 160, to: 1500, gain: 0.9, attack: past, decay: 0.5, pan: -0.5, hall: 0.7 });
-    this.hiss({ filter: 'bandpass', freq: 900, to: 260, q: 0.6, gain: 0.8, attack: 0.06, decay: 1.7, delay: past, pan: -0.75, hall: 0.8 });
-    this.tone({ freq: 34, to: 46, gain: 0.95, attack: past, decay: 1.1, hall: 0.6 });
-    // Wheels over the joints of the rails.
-    for (let at = 0.25; at < past + 1.5; at += 0.28) for (const more of [0, 0.075]) {
-      const near = Math.max(0.12, 1 - Math.abs(at - past) * 0.55);
-      this.tone({ freq: 118, to: 52, gain: 0.5 * near, attack: 0.002, decay: 0.07, delay: at + more, pan: -0.6, hall: 0.7 });
-      this.hiss({ filter: 'bandpass', freq: 1250, q: 1.2, gain: 0.34 * near, attack: 0.001, decay: 0.035, delay: at + more, pan: -0.6, hall: 0.7 });
+    for (let t = 0.05; t < seconds; t += 0.16 + this.random() * 0.4) {
+      const pan = this.random() * 1.7 - 0.85;
+      if (this.random() < 0.55) this.tone({ freq: PLATE[Math.floor(this.random() * 5)]! * (0.85 + this.random() * 0.3), gain: 0.06, attack: 0.001, decay: 0.16, delay: t, pan, hall: 0.6 });
+      else this.hiss({ filter: 'bandpass', freq: 700 + this.random() * 1700, q: 1.4, gain: 0.2, attack: 0.001, decay: 0.045, delay: t, pan, hall: 0.8 });
     }
   }
 
-  /** The train hits someone. */
+  /** One hard shock, and the body comes down on its feet again. */
+  jolt(force: number, pan: number): void {
+    this.tone({ freq: 92, to: 27, gain: 1.7 * force, attack: 0.002, decay: 0.55, hall: 0.9 });
+    this.hiss({ filter: 'lowpass', freq: 1300, to: 110, gain: 1.6 * force, attack: 0.002, decay: 0.26, pan, hall: 0.9 });
+    this.thud(force, pan);
+  }
+
+  /** The blue wave around the train: it hums and spits like a broken power line. It is beside you after `here` seconds, for `lasts`. */
+  current(here: number, lasts: number): void {
+    const near = -0.7;
+    const whole = here + lasts;
+    // The hum gets to its full strength when the wave does.
+    for (const [freq, gain] of [[100, 0.3], [150, 0.2], [301, 0.16], [602, 0.08]] as const) this.tone({ wave: 'sawtooth', freq: freq * 0.94, to: freq * 1.04, gain, attack: here, decay: lasts * 1.6, pan: near, hall: 0.5 });
+    this.hiss({ filter: 'bandpass', freq: 3000, to: 5200, q: 3, gain: 0.5, attack: here, decay: lasts, pan: near, hall: 0.5 });
+    // Lightning cracks.
+    for (let i = 0; i < 26; i++) {
+      const at = here * 0.55 + (whole - here * 0.55) * this.random();
+      const pan = near + this.random() * 0.8 - 0.2;
+      this.hiss({ filter: 'highpass', freq: 2200 + this.random() * 3600, gain: 0.95, attack: 0.001, decay: 0.025 + this.random() * 0.06, delay: at, pan, hall: 0.9 });
+      if (i % 3 === 0) this.tone({ wave: 'square', freq: 1500 + this.random() * 900, to: 90, gain: 0.26, attack: 0.001, decay: 0.07, delay: at, pan, hall: 0.8 });
+    }
+  }
+
+  /**
+   * The train goes by on the left, away from you. Its front is beside you after `here` seconds, and its end `lasts` seconds
+   * later. Everyone on board screams.
+   */
+  express(here: number, lasts: number): void {
+    const c = this.context;
+    const start = c.currentTime;
+    const gone = here + lasts;
+    // All of it comes closer, goes by, and gets lost in the tunnel.
+    const train = c.createGain();
+    const side = c.createStereoPanner();
+    train.gain.setValueAtTime(0.05, start);
+    train.gain.linearRampToValueAtTime(0.3, start + here * 0.6);
+    train.gain.linearRampToValueAtTime(1, start + here);
+    train.gain.linearRampToValueAtTime(0.9, start + gone);
+    train.gain.linearRampToValueAtTime(0.28, start + gone + 0.8);
+    train.gain.linearRampToValueAtTime(0.0001, start + gone + 3);
+    side.pan.setValueAtTime(-0.3, start);
+    side.pan.linearRampToValueAtTime(-0.8, start + here);
+    side.pan.linearRampToValueAtTime(-0.65, start + gone);
+    side.pan.linearRampToValueAtTime(-0.2, start + gone + 1.6);
+    train.connect(side).connect(this.muffle);
+    const send = c.createGain();
+    send.gain.value = 0.75;
+    side.connect(send).connect(this.hall);
+    const into = train;
+
+    // The horn sinks in pitch as it goes by.
+    for (const freq of [233, 277, 349]) {
+      this.tone({ wave: 'sawtooth', freq: freq * 1.08, gain: 0.13, attack: 0.05, decay: here, into });
+      this.tone({ wave: 'sawtooth', freq: freq * 1.02, to: freq * 0.92, glide: 0.25, gain: 0.12, attack: 0.03, decay: 1.1, delay: here, into });
+    }
+    // Steel on steel, the motors, and the air it pushes through the tunnel.
+    this.tone({ freq: 41, to: 36, gain: 0.85, attack: here, decay: lasts + 0.8, into });
+    this.hiss({ filter: 'lowpass', freq: 210, to: 150, gain: 1, attack: here, decay: lasts + 1.2, into });
+    this.hiss({ filter: 'bandpass', freq: 620, to: 430, q: 0.5, gain: 0.42, attack: here, decay: lasts + 1.2, into });
+    this.hiss({ filter: 'bandpass', freq: 2300, to: 1500, q: 0.6, gain: 0.17, attack: here, decay: lasts + 0.6, into });
+    for (const [freq, much] of [[2140, 0.04], [2710, 0.032], [3390, 0.022]] as const) this.tone({ freq: freq * 1.06, to: freq * 0.9, gain: much, attack: here + 0.3, decay: lasts, into });
+    // The rest follows in the next few pictures, in the order it is heard.
+    const parts: { at: number; make: (delay: number) => void }[] = [];
+    // Every carriage has two pairs of axles, and every axle finds the joints of the rails.
+    const step = lasts / EXPRESS.carriages;
+    for (let carriage = 0; carriage < EXPRESS.carriages + 2; carriage++) for (const at of [0.12, 0.21, 0.79, 0.88]) parts.push({ at: here + (carriage + at) * step, make: (delay) => {
+      this.tone({ freq: 128, to: 50, gain: 0.7, attack: 0.002, decay: 0.07, delay, into });
+      this.hiss({ filter: 'bandpass', freq: 1350, q: 1.1, gain: 0.55, attack: 0.001, decay: 0.035, delay, into });
+    } });
+    // The passengers: voices, and fists against the windows.
+    for (let i = 0; i < SCREAMS; i++) {
+      const breath = locked(this.random);
+      const at = here * 0.4 + ((i + this.random()) / SCREAMS) * (gone + 0.2 - here * 0.4);
+      const by = at < here ? 1.07 : 0.95;
+      const [a, b, d] = breath.pitch;
+      const aside = this.random() * 0.5 - 0.25;
+      parts.push({ at, make: (delay) => this.breathe({ ...breath, delay, pitch: [a * by, b * by, d * by], gain: breath.gain * 2.3, aside }, 0, 0.85, into) });
+    }
+    for (let i = 0; i < 26; i++) parts.push({ at: here + this.random() * lasts, make: (delay) => {
+      this.tone({ freq: 190 + this.random() * 90, to: 90, gain: 0.4, attack: 0.001, decay: 0.06, delay, into });
+      this.hiss({ filter: 'bandpass', freq: 900 + this.random() * 700, q: 1.6, gain: 0.4, attack: 0.001, decay: 0.04, delay, into });
+    } });
+    parts.sort((a, b) => a.at - b.at);
+    while (parts.length) {
+      const few = parts.splice(0, AT_ONCE);
+      this.waiting.push(() => {
+        for (const { at, make } of few) make(Math.max(0, start + at - c.currentTime));
+      });
+    }
+    // The tunnel closes behind it.
+    this.hiss({ filter: 'lowpass', freq: 900, to: 70, gain: 0.55, attack: 0.2, decay: 2.2, delay: gone, pan: -0.4, hall: 0.9 });
+  }
+
+  /** The side of the train strikes someone, and tears him along. */
   taken(pan: number): void {
-    this.tone({ freq: 104, to: 24, gain: 1, attack: 0.001, decay: 0.5, pan, hall: 0.8 });
-    this.hiss({ filter: 'lowpass', freq: 3000, to: 200, gain: 0.8, attack: 0.001, decay: 0.2, pan, hall: 0.7 });
-    HEAVY_METAL.forEach((freq, i) => this.tone({ freq, gain: 0.13 / (1 + i * 0.4), attack: 0.001, decay: 0.7 - i * 0.07, pan, hall: 0.8 }));
+    this.tone({ freq: 125, to: 24, gain: 2, attack: 0.001, decay: 0.95, pan, hall: 1 });
+    this.thud(1, pan);
+    this.hiss({ filter: 'lowpass', freq: 3800, to: 160, gain: 2.4, attack: 0.001, decay: 0.42, pan, hall: 1 });
+    HEAVY_METAL.forEach((freq, i) => this.tone({ freq, gain: 0.3 / (1 + i * 0.4), attack: 0.001, decay: 0.9 - i * 0.07, pan, hall: 0.8 }));
+    for (let i = 0; i < 5; i++) this.wet(0.02 + this.random() * 0.25, 0.32, pan);
+    // It screeches along the steel, and the current goes through it.
+    this.hiss({ filter: 'bandpass', freq: 2600, to: 1500, q: 5, gain: 0.7, attack: 0.05, decay: 1.5, delay: 0.06, pan, hall: 0.7 });
+    this.tone({ wave: 'sawtooth', freq: 190, to: 60, gain: 0.55, attack: 0.002, decay: 0.55, pan, hall: 0.7 });
   }
 
   /** The Brute's knee comes down on the tiles. */
@@ -944,6 +1074,7 @@ export class Sounds {
 
   /** Called every frame. `breath` runs from -1, breathed out, to 1; `muffled` from 0 to 1. */
   update({ strikes, breath, muffled, dead }: { strikes: number; breath: number; muffled: number; dead: boolean }, dt: number): void {
+    this.waiting.shift()?.();
     const now = this.context.currentTime;
     for (const { frequency } of [this.muffle, this.bangMuffle]) frequency.setTargetAtTime(20000 * (420 / 20000) ** muffled, now, 0.08);
     const flow = dt > 0 ? (breath - this.lastBreath) / dt : 0;
@@ -1033,7 +1164,7 @@ export class Sounds {
   }
 
   /** Air and voice, shaped by a mouth. */
-  private breathe({ delay = 0, seconds, pitch, mouth, air, rasp, gain, aside = 0, behind = 9000 }: Breath, pan: number, near: number): void {
+  private breathe({ delay = 0, seconds, pitch, mouth, air, rasp, gain, aside = 0, behind = 9000 }: Breath, pan: number, near: number, into: AudioNode = this.muffle): void {
     const c = this.context;
     const start = c.currentTime + delay;
     const end = start + seconds * 1.12;
@@ -1094,7 +1225,9 @@ export class Sounds {
 
     const side = c.createStereoPanner();
     side.pan.value = Math.max(-1, Math.min(1, pan + aside));
-    level.connect(dark).connect(side).connect(this.muffle);
+    level.connect(dark).connect(side).connect(into);
+    // What goes by brings its own echo.
+    if (into !== this.muffle) return;
     const send = c.createGain();
     send.gain.value = 1.1 - 0.7 * near;
     side.connect(send).connect(this.hall);
@@ -1172,7 +1305,7 @@ export class Sounds {
   }
 
   /** Gives a sound its rise and fall, its side, and its echo. */
-  private finish(source: AudioNode, { gain, attack = 0.002, decay, pan = 0, hall = 0 }: Shape, start: number): void {
+  private finish(source: AudioNode, { gain, attack = 0.002, decay, pan = 0, hall = 0, into = this.muffle }: Shape, start: number): void {
     // Too quiet to hear, and a sound can't fade away from nothing.
     if (!(gain > 1e-4)) return;
     const c = this.context;
@@ -1182,7 +1315,7 @@ export class Sounds {
     level.gain.exponentialRampToValueAtTime(gain * 0.001, start + (attack + decay) * 1.35);
     const side = c.createStereoPanner();
     side.pan.value = Math.max(-1, Math.min(1, pan));
-    source.connect(level).connect(side).connect(this.muffle);
+    source.connect(level).connect(side).connect(into);
     if (!hall) return;
     const send = c.createGain();
     send.gain.value = hall;

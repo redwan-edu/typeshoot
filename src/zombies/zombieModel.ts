@@ -101,6 +101,11 @@ export class ZombieModel {
     return new ZombieModel(name, skeleton, rootBone, shapes, { colour, normal, surface }, probes);
   }
 
+  /** What its skin and clothes look like. */
+  get skin(): THREE.Texture {
+    return this.textures.colour;
+  }
+
   /** A body to use. Never the same outfit twice in a row, unless one is asked for. */
   take(outfit = this.nextOutfit()): ZombieBody {
     this.lastOutfit = outfit;

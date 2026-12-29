@@ -60,6 +60,7 @@ The zombies move with recordings from the [100STYLE dataset](https://zenodo.org/
 - The mirror images of the station (`reflections.webp`): taken in the game itself with `src/dev/photograph.ts`.
 
 - The station, train, barricade and litter: built by `tools/station.py`.
+- The lit train on the free track: built by `tools/express.py`. Its passengers are the Walker and the Runner from the list of models, in new poses.
 - The rifle's scope and small screen, its box magazine and bolt, the laser rifle's energy cell, lid, switches and lenses, and how the hands hold and move the weapons: made by `tools/arsenal.py` and the game's code.
 - All clothes and shoes, the riot pads and visor, The Conductor's coat, spikes, chain and lamp, the flesh of The Hive, spines and entrails, and all zombie textures: made by the scripts in `tools/zombies`.
 - Signs, posters and grime (`signs.webp`, `noise.png`): drawn by `tools/textures.py`. The lettering uses Arial and Georgia, saved as pictures.

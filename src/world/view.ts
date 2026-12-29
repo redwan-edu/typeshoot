@@ -3,12 +3,13 @@ import { QUALITY, QUALITY_LEVELS, QualityPilot, type Quality } from '../config/q
 import { SoundPlayer } from '../audio/sounds';
 import type { ThemeName } from '../audio/score';
 import { Chorus } from '../audio/voices';
-import { BREACH, CAMERA, DEATH, MASTERS, PLAYER, SLOW, STRIKES, ZOMBIES, floorAt, type MasterKind, type PowerKind, type ZombieKind } from '../config/tuning';
+import { BREACH, CAMERA, DEATH, EXPRESS, MASTERS, PLAYER, SLOW, STRIKES, ZOMBIES, floorAt, type MasterKind, type PowerKind, type ZombieKind } from '../config/tuning';
 import type { Gore, Settings } from '../config/settings';
 import { restsAt, type GameEvent, type Simulation, type Target, type Zombie } from '../core/simulation';
 import { Arcs } from '../effects/arcs';
+import { Blast } from '../effects/blast';
+import { BlueWave } from '../effects/blueWave';
 import { CanisterView } from '../effects/canisterView';
-import { GhostTrain } from '../effects/ghostTrain';
 import { Impacts } from '../effects/impacts';
 import { Lumps } from '../effects/lumps';
 import { flightTime } from '../effects/shots';
@@ -23,8 +24,8 @@ import { Visor } from '../player/visor';
 import { Weapon } from '../player/weapon';
 import { WEAPONS, WEAPON_KINDS, type WeaponKind } from '../config/weapons';
 import { ForeheadWords, type ForeheadWord } from '../ui/foreheadWords';
-import { Bodies, type BodyEvents } from '../zombies/bodies';
-import { ERUPTS, TRAIN_COMES } from '../zombies/deaths';
+import { Bodies, type BodyEvents, type Running } from '../zombies/bodies';
+import { ERUPTS } from '../zombies/deaths';
 import { ENDS, heave } from '../zombies/hive';
 import { loadMoves, type Moves } from '../zombies/moves';
 import type { Ball } from '../zombies/ragdoll';
@@ -34,9 +35,11 @@ import { Assets } from './assets';
 import { gentleLoader, nextFrame } from './gentleTextures';
 import { AttackView } from './attackView';
 import type { Barricade } from './barricade';
+import { ExpressView } from './expressView';
 import { Film } from './film';
 import { useFilmColours } from './grade';
 import { PoisonView } from './poisonView';
+import { SURGES } from './lightShow';
 import { shared } from './shared';
 import { drawables, keepBack, prepare, rehearse, sendPictures } from './preparing';
 import { CardClock } from './stopwatch';
@@ -127,8 +130,15 @@ export class View {
   /** Seconds that blood keeps dripping from the ceiling after The Hive has burst, and how long ago that was. */
   private rain = { left: 0, next: 0 };
   private gore: Gore = 'full';
-  private readonly ghostTrain = new GhostTrain();
-  private wakeIn = 0;
+  /** Set while the ground shakes for a tall zombie, and the train comes for him. */
+  private running: Running | null = null;
+  /** The air and the water ahead of it, and the blue light around it. */
+  private readonly blast = new Blast();
+  private readonly blue = new BlueWave();
+  /** Set as soon as The Conductor could come. */
+  private express: ExpressView | null = null;
+  /** How hard the ground shakes, 0 to 1, and seconds until something comes off the ceiling. */
+  private readonly quake = { force: 0, next: 0 };
   /** How slowly time passes, 0 to 1, following along softly. */
   private slowed = 0;
   /** Those that have died. */
@@ -195,7 +205,7 @@ export class View {
     this.impacts = new Impacts(this.scene);
     this.lumps = new Lumps(this.scene);
     this.canister = new CanisterView(this.scene);
-    this.scene.add(this.arcs.ribbons.mesh, this.ghostTrain.group);
+    this.scene.add(this.arcs.ribbons.mesh, this.blast.group, this.blue.group);
     shared.uPools.value = this.pools.places;
     this.station = new Station(this.renderer, this.scene, [this.weapon.body, this.weapon.hands.group, this.attacks.marks.group]);
     this.motion.steps.onStep = (force) => {
@@ -244,10 +254,11 @@ export class View {
     const rest = this.backstage.flatMap((root) => drawables(root));
     keepBack(rest);
     const plain = station.drawings(this.backstage, camera).filter(({ to }) => !to);
-    await prepare(renderer, [...plain, shimmer.drawing, visor.drawing]);
+    await prepare(renderer, [...plain, shimmer.drawing, visor.drawing, this.blast.drawing]);
     await sendPictures(renderer, rest, [], nextFrame);
     for (let i = 0; i < rest.length; i += 2) await this.errand(() => rehearse(renderer, scene, camera, rest.slice(i, i + 2)));
     await this.errand(() => shimmer.render(renderer, new THREE.Vector3(), 0.24, 1, 0));
+    if (this.quality !== 'low') await this.errand(() => this.blast.bend(renderer, camera, false, true));
     await this.errand(() => {
       visor.slash(1);
       visor.state.cracked = 1;
@@ -299,11 +310,29 @@ export class View {
         assets.dispose();
         await this.rehearse(model);
         if (kind === 'hive') this.barricade ??= this.station.loosenBarricade();
+        if (kind === 'conductor') await this.bringExpress();
         this.models[kind] = model;
       });
       this.loading.set(kind, done);
     }
     return done;
+  }
+
+  /** Loads the train that comes for The Conductor, and draws each of its parts once where nobody sees it. */
+  private async bringExpress(): Promise<void> {
+    await Promise.all([this.prepare('walker'), this.prepare('runner')]);
+    const { renderer, scene, camera } = this;
+    const assets = new Assets(renderer.capabilities.getMaxAnisotropy(), () => {}, this.lean, this.loadPicture);
+    const skins = { walker: this.models.walker!.skin, runner: this.models.runner!.skin };
+    const express = await ExpressView.load(assets, skins, this.lean ? 1 : 3, (scene.fog as THREE.FogExp2).color);
+    assets.dispose();
+    const parts = drawables(express.group);
+    keepBack(parts);
+    scene.add(express.group);
+    await this.station.compile(express.group, camera);
+    await sendPictures(renderer, parts, [], nextFrame);
+    for (const part of parts) await this.errand(() => rehearse(renderer, scene, camera, [part]));
+    this.express = express;
   }
 
   /**
@@ -367,7 +396,7 @@ export class View {
   applySettings(settings: Settings): void {
     this.stale = true;
     this.calm = settings.calmCamera;
-    this.gentle = this.station.show.gentle = this.arcs.gentle = settings.lessFlashing;
+    this.gentle = this.station.show.gentle = this.arcs.gentle = this.blue.gentle = settings.lessFlashing;
     this.words.setStyle(settings.textSize, settings.easyFont);
     this.sound.volume = settings.volume;
     this.sound.musicVolume = settings.music;
@@ -409,6 +438,8 @@ export class View {
   private applyQuality(quality: Quality): void {
     this.quality = quality;
     this.film.rich = QUALITY[quality].film;
+    this.blast.much = QUALITY[quality].particles;
+    this.blue.rich = quality !== 'low';
     this.station.setQuality(quality);
     resizeShadow(this.torch, QUALITY[quality].shadowSize);
     this.resize();
@@ -477,7 +508,6 @@ export class View {
     this.rain.left = 0;
     shared.uSplash.value.w = 0;
     this.bloater = null;
-    this.ghostTrain.clear();
     this.slowed = 0;
     this.shake.reset();
     this.bodies.clear();
@@ -489,6 +519,9 @@ export class View {
     this.lumps.clear();
     this.impacts.clear();
     this.arcs.clear();
+    this.blue.clear();
+    this.running = null;
+    this.quake.force = 0;
     this.canister.clear();
     this.words.clear();
     this.words.add(this.canister.label, this.shieldLabel);
@@ -550,6 +583,8 @@ export class View {
       this.words.burnUp(this.canister.label);
       this.sound.play((s) => s.power(event.kind, this.panOf(this.canister.middle.x)));
       if (event.kind === 'shockwave') this.shake.hit(0.4);
+    } else if (event.type === 'notReady') {
+      this.sound.play((s) => s.notReady());
     } else if (event.type === 'misfire') {
       this.weapon.misfire();
       this.sound.play((s) => s.misfire());
@@ -709,6 +744,7 @@ export class View {
     this.worldTime += worldDt;
     this.station.update(worldDt);
     const steady = this.calm ? CAMERA.calm : 1;
+    const quake = this.quake.force * steady;
     const tremble = this.station.show.rumble * 0.012 * steady;
     // Time only slows down for the others. Your own hands and eyes are as fast as ever.
     const own = this.dying ? dt : dt > 0 ? worldDt : 0;
@@ -730,7 +766,8 @@ export class View {
     const halfHeight = Math.tan(THREE.MathUtils.degToRad(this.fov / 2));
     aim.update({ halfWidth: halfHeight * this.camera.aspect, halfHeight, target: towards, calm: this.calm }, own);
     // In slow motion the view closes in a little.
-    const drawnIn = this.drawnIn.update(this.finale && sim.pace < 1 && !sim.dead && !this.calm ? 1 : 0, own) * (1 - aim.scope);
+    // While you type at somebody else you have to see him too.
+    const drawnIn = this.drawnIn.update(this.finale && sim.pace < 1 && !sim.dead && !this.calm ? (target ? 0.4 : 1) : 0, own) * (1 - aim.scope);
     const closer = 1 - (1 - this.closeUp(halfHeight)) * drawnIn;
     this.zoomTo(halfHeight * aim.zoom(halfHeight) * (1 - 0.09 * this.slowed * steady) * closer);
     // Through the scope the view is already on the zombie.
@@ -743,14 +780,14 @@ export class View {
       this.camera.rotation.set(pitch, yaw, roll, 'YXZ');
     } else {
       this.camera.position.set(
-        sim.player.x + Math.sin(this.worldTime * 47) * shake * 0.045 + Math.sin(this.worldTime * 47) * tremble,
-        eye + this.motion.lift - stomp * 0.028 + Math.sin(this.worldTime * 53) * tremble - Math.abs(this.knock.push) * 0.18 * steady,
+        sim.player.x + Math.sin(this.worldTime * 47) * (shake * 0.045 + tremble) + quake * shudder(this.worldTime, 0) * 0.06,
+        eye + this.motion.lift - stomp * 0.028 + Math.sin(this.worldTime * 53) * tremble + quake * shudder(this.worldTime, 1) * 0.066 - Math.abs(this.knock.push) * 0.18 * steady,
         PLAYER.standBack - this.knock.push * steady,
       );
       this.camera.rotation.set(
-        this.motion.pitch + aim.view.pitch - shake * 0.05 - stomp * 0.006 + this.knock.pitch * steady,
-        this.motion.yaw + aim.view.yaw + this.knock.yaw * steady,
-        this.motion.roll + shake * 0.03 + this.knock.roll * steady,
+        this.motion.pitch + aim.view.pitch - shake * 0.05 - stomp * 0.006 + quake * shudder(this.worldTime, 2) * 0.019 + this.knock.pitch * steady,
+        this.motion.yaw + aim.view.yaw + quake * shudder(this.worldTime, 3) * 0.015 + this.knock.yaw * steady,
+        this.motion.roll + shake * 0.03 + quake * shudder(this.worldTime, 4) * 0.03 + this.knock.roll * steady,
         'YXZ',
       );
       if (this.finale && drawnIn > 0.001) this.lookAtEnd(this.finale, drawnIn);
@@ -763,9 +800,9 @@ export class View {
     const theirs = dt * sim.powers.pace;
     this.cold += ((sim.powers.frozen > 0.4 ? 1 : 0) - this.cold) * (1 - Math.exp(-own * (sim.powers.frozen > 0.4 ? 7 : 2.5)));
     this.canister.update(sim.canister, dt, this.pixelsPerMetre * this.renderer.getPixelRatio());
+    this.runExpress(sim, dt, own);
     this.syncZombies(sim, theirs, own);
     this.shakeBarricade(sim, dt);
-    this.runTrain(own);
     if (this.complete) this.weapon.update(
       {
         target,
@@ -804,6 +841,7 @@ export class View {
     this.clock.start();
     this.station.renderReflection(this.camera);
     this.renderer.render(this.scene, this.camera);
+    if (this.quality !== 'low') this.blast.bend(this.renderer, this.camera, this.calm);
     if (this.quality !== 'low' && this.weapon.body.visible) {
       this.shimmer?.render(this.renderer, this.weapon.ventsAt(this.vents).project(this.camera), 0.24, this.weapon.heat, worldDt);
     }
@@ -936,7 +974,7 @@ export class View {
     if (!barricade) return;
     const z = sim.zombies.find(({ doing }) => doing.name === 'breaching');
     const force = z?.doing.name === 'breaching' ? smooth(0.35, 0.9, z.doing.time) : 0;
-    barricade.rattle(z?.x ?? 0, force, this.worldTime);
+    barricade.rattle(z?.x ?? 0, Math.max(force, 0.45 * this.quake.force), this.worldTime);
     if (force > 0 && dt > 0) this.shake.hit(0.012 * force);
     barricade.update(dt);
   }
@@ -980,7 +1018,7 @@ export class View {
     if (!this.finale) return 1;
     const { view, kind } = this.finale;
     const far = view.puppet.group.position.distanceTo(this.camera.position);
-    const [high, least] = kind === 'hive' ? [2.2, 0.46] : [2.7, 0.7];
+    const [high, least] = kind === 'hive' ? [2.2, 0.46] : [2.7, 0.58];
     return Math.min(0.9, Math.max(least, high / (far * halfHeight)));
   }
 
@@ -1148,15 +1186,53 @@ export class View {
     });
   }
 
-  /** The ghost train runs in your own time, however slowly the rest moves. */
-  private runTrain(dt: number): void {
-    const front = this.ghostTrain.update(dt);
-    if (front === null) return;
-    this.shake.hit(0.05 * smooth(-30, -2, front) * smooth(40, 10, front));
-    this.wakeIn -= dt;
-    if (front > 2 || front < -30 || this.wakeIn > 0) return;
-    this.wakeIn = 0.03;
-    this.impacts.wake(spot.set(-5.3, -0.4, Math.min(front, -0.5)));
+  /** The end of a tall zombie: the ground shakes, and the train on the free track comes with its wave of blue light. `dt` is the world's time, `own` yours. */
+  private runExpress(sim: Simulation, dt: number, own: number): void {
+    const { express } = sim;
+    const { quake, station } = this;
+    const here = this.camera.position.z;
+    const before = this.running;
+    const nose = express.nose === null ? null : -express.nose;
+    this.running = express.due ? { nose, arrives: (id, z) => express.arrives(id, -z) } : null;
+    const ends = (express.strikesIn ?? 0) + 1.1;
+    if (this.running && !before) {
+      const all = express.takes(ends);
+      this.sound.play((s) => {
+        s.quake(all);
+        s.slow(all);
+      });
+    }
+    const beside = (-EXPRESS.from - here) / EXPRESS.speed;
+    if (nose !== null && (before?.nose ?? null) === null && this.express) {
+      const comes = express.takes(beside);
+      const lasts = express.takes(beside + (EXPRESS.carriages * EXPRESS.long) / EXPRESS.speed) - comes;
+      this.sound.play((s) => {
+        s.blast(comes);
+        s.current(comes, lasts);
+        s.express(comes, lasts);
+      });
+    }
+    const front = this.express ? nose : null;
+    this.blast.update(front === null ? null : front - ROLLS_AHEAD);
+    this.blue.update(dt, front, here, this.bodies.tallOne(true));
+    this.express?.update(dt, front, here, this.gentle);
+    station.passes(front === null ? null : { nose: front, tail: front + EXPRESS.carriages * EXPRESS.long }, this.gentle ? 0.4 : 1, this.gentle ? 0.8 : 2.6, this.bodies.tallOne(false));
+    quake.force += (express.quake - quake.force) * (1 - Math.exp(-own * 9));
+    station.show.quake = quake.force;
+    shared.uQuake.value = this.gentle ? 0.3 * quake.force : quake.force;
+    if (quake.force > 0.1 && dt > 0) this.crumble(own);
+    if (front === null || !((before?.nose ?? Infinity) > here && front <= here)) return;
+    // It gets to you: a blow of wet air from the left. The lamps can't take it, and only its own light is left until it strikes.
+    this.shake.hit(1);
+    if (this.visor) this.visor.state.wet = Math.max(this.visor.state.wet, 0.3);
+    if (!this.gentle) station.show.goDark(Math.max(0, express.takes(express.strikesIn ?? 0) - 0.1));
+  }
+
+  /** Plaster and dust come down wherever the ground shakes. */
+  private crumble(own: number): void {
+    const { quake } = this;
+    quake.next -= own;
+    for (; quake.next < 0; quake.next += 0.035 / quake.force) this.impacts.loosen(spot.set((Math.random() - 0.5) * 9, 3.9, 0.4 - 15 * Math.random()), quake.force * (0.4 + 0.9 * Math.random() ** 3));
   }
 
   /** `dt` is the world's time, `own` yours. Shots fly in yours. */
@@ -1186,7 +1262,7 @@ export class View {
       if (view && view.loose.length > 0) view.moveLoose(dt, this.bodies.ballsNear(view.loose[0]!.middle), eye);
     }
     this.bleedStumps(dt);
-    this.bodies.update(dt, new Set(sim.bodies.map((b) => b.id)), this.station, this.camera.position, this.bodyEvents);
+    this.bodies.update(dt, this.running, new Set(sim.bodies.map((b) => b.id)), this.station, this.camera.position, this.bodyEvents);
     this.pools.update(dt);
     this.lumps.update(dt);
     this.spread(dt);
@@ -1242,7 +1318,7 @@ export class View {
     // First the word flares up, then the blood hides it.
     this.later.push({ wait: 0.07, bloater: null, happens: () => this.impacts.kill(puppet.foreheads[head] ?? view.forehead, this.camera.position) });
     this.sound.play((s) => s.dies(model.name, this.panOf(view.forehead.x)));
-    if (ZOMBIES[model.name].master) this.sound.play((s) => s.slow((model.name === 'hive' ? SLOW.hive : SLOW.master).lasts));
+    if (model.name === 'hive') this.sound.play((s) => s.slow(SLOW.hive.lasts));
     if (ZOMBIES[model.name].master) this.finale = { view, kind: model.name };
     this.bodies.add(view, { forward, blown, side: view.side, speed: puppet.pace }, this.gore);
   }
@@ -1290,6 +1366,10 @@ export class View {
     smoulders: (at) => this.impacts.smoulder(at),
     sizzles: (at) => this.impacts.sizzle(at),
     crumbles: (at) => this.impacts.crumble(at),
+    grinds: (at) => {
+      this.impacts.grind(at, out.set(1.7, 0.9, -14));
+      if (Math.random() < 0.3) this.impacts.bleed(at, out.set(0.8, 0.7, -17), 5, 1.4);
+    },
     splashes: (at) => {
       this.impacts.splash(spot.copy(at).setY(-0.4));
       this.stomp.hit(0.5 * this.nearness(at));
@@ -1305,7 +1385,7 @@ export class View {
       this.impacts.bleed(spot.copy(at).setY(0.08), out.set(0, 0.9, 0), 14, 1.5);
       if (this.gore === 'full') this.pools.add(at.x, at.z, 0.2 + Math.random() * 0.12, 0.2);
     },
-    beat: (beat, view, at) => {
+    beat: (beat, view, at, force) => {
       const { position: eye } = this.camera;
       const pan = this.panOf(at.x);
       if (beat === 'throat') {
@@ -1322,15 +1402,21 @@ export class View {
       } else if (beat === 'lamp') {
         view.shatter('lamp');
         this.impacts.glass(at);
-        // It reaches him after this much of your own time.
-        const comes = TRAIN_COMES / SLOW.master.slowest;
         this.station.show.surge();
-        this.station.start('rumble');
-        this.ghostTrain.start(view.puppet.group.position.z, comes);
-        this.sound.play((s) => (s.surge(SURGES, pan), s.ghostTrain(comes)));
+        this.sound.play((s) => s.surge(SURGES, pan));
+      } else if (beat === 'jolted') {
+        const near = 0.4 + 0.6 * this.nearness(at);
+        this.shake.hit((0.3 + 0.35 * force) * near);
+        this.stomp.hit(1.3 * force * near);
+        this.impacts.thump(at, 0.35 + 0.5 * force);
+        this.impacts.volt(spot.copy(view.puppet.ragdoll?.part('chest') ?? at), out.set(0, 1.2, 0), Math.round(16 * force), 3.4);
+        for (const other of this.zombies.values()) if (Math.random() < 0.6) other.puppet.hit('leg', Math.random() * 2 - 1, 0.55 * force);
+        this.sound.play((s) => s.jolt(force, pan));
       } else if (beat === 'taken') {
-        this.shake.hit(0.6);
-        this.impacts.splash(spot.copy(at).setY(0.4));
+        this.shake.hit(1);
+        this.stomp.hit(1.8);
+        for (const [speed, much] of [[3, 70], [8, 110]] as const) this.impacts.bleed(at, out.set(speed * 0.35, speed * 0.4, -speed * 1.6), much, 2.8);
+        this.impacts.volt(at, out.set(2.2, 1.6, -7), 170, 7);
         this.sound.play((s) => s.taken(pan));
       } else if (beat === 'swells') {
         // Every wound it already has opens again, much worse than before.
@@ -1430,6 +1516,7 @@ export class View {
       words.push({ label: this.shieldLabel, word: word.text, typed: word.typed, note: 'SHIELD', locked: word === sim.locked, hidden: sim.dead, distance: 0.4, x: x * this.width, y: y * this.height, forehead: 0, tilt: 0 });
     }
     this.words.dark = this.station.show.blackout > 0.3;
+    this.words.held = sim.holding;
     this.words.update(words, this.width, this.height);
   }
 
@@ -1486,9 +1573,11 @@ const CEILING = 4.3;
 const WHOLE = 0.5;
 /** When the Brute's knee hits the floor. */
 const KNEE = 0.34;
-/** Seconds until the station's fuses blow: see LightShow. */
-const SURGES = 1.5;
 const NOTHING: readonly Ball[] = [];
+/** So far ahead of the train the air and the water give way, in metres. */
+const ROLLS_AHEAD = 4;
+/** How the ground throws you about, from -1 to 1: long lurches with a hard shudder on top. `n` is a different one each. */
+const shudder = (time: number, n: number): number => 0.42 * Math.sin(time * (9.1 + n * 1.7) + n) + 0.34 * Math.sin(time * (41 + n * 5.3) + n * 2) + 0.24 * Math.sin(time * (67 + n * 3.1) + n * 4);
 /** How hard each kind's footsteps shake the ground. */
 const HEAVY: Partial<Record<ZombieKind, number>> = { brute: 1, conductor: 0.8, armoured: 0.12, bloater: 0.15, hive: 0.1 };
 /** How far the blood of each kind spreads, in metres, if it differs from the others. */

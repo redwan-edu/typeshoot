@@ -3,7 +3,7 @@ import {
   WORD_PACE, type AttackKind, type Difficulty, type PowerKind, type ZombieKind,
 } from '../config/tuning';
 import { levelOf } from '../config/levels';
-import type { WeaponKind } from '../config/weapons';
+import { RELOADS_AT, type WeaponKind } from '../config/weapons';
 import { movePlayer, type PlayerBody } from '../player/movement';
 import { Score } from '../score/score';
 import { TypingStats } from '../score/typingStats';
@@ -12,6 +12,7 @@ import { canSee } from '../world/sight';
 import { ROUTES, follow, lastsFor, type Entrance, type Place } from '../zombies/entrances';
 import { Arrivals } from './arrivals';
 import { apart, laneFits, roomAt, separate, shuffle, step, turnAndMeasure, type Walker } from './crowd';
+import { Express } from './express';
 import { Magazines } from './magazines';
 import { Powers, type Canister } from './powers';
 import { joined, type Area, type Shield } from './shield';
@@ -124,12 +125,14 @@ export type GameEvent =
   /** A level begins, or everyone in it is dead. The first one is 1. */
   | { type: 'level'; level: number }
   | { type: 'cleared'; level: number }
-  /** The magazine is empty, or you have a moment to spare: the gun in your hands is being reloaded, and is ready again. */
+  /** The gun in your hands is being reloaded, and is ready again. */
   | { type: 'reload'; weapon: WeaponKind }
   | { type: 'reloaded'; weapon: WeaponKind }
   /** `letter` counts from 0. Without a zombie the shot hits the canister. `final` finishes the word. */
   | { type: 'shot'; zombieId: number | null; head: number; letter: number; length: number; final: boolean }
   | { type: 'misfire' }
+  /** You pressed a key, but the word only needs its last letter, and the gun is still being reloaded. */
+  | { type: 'notReady' }
   /** Everything falls silent: a master is about to appear. */
   | { type: 'hush' }
   /** A master steps out of the tunnel. */
@@ -193,7 +196,7 @@ const finished = ({ text, typed }: Word): boolean => typed >= text.length;
 /** Words it still takes to kill this zombie. */
 export const wordsLeft = (z: Zombie): number => z.words.length + z.coming.length;
 
-/** A letter you typed while the gun was being reloaded. It is fired as soon as that is possible. */
+/** A letter you typed while the gun was being reloaded. It is fired together with the next one you type. */
 interface Owed {
   readonly word: Word;
   /** Null for the canister. */
@@ -202,7 +205,7 @@ interface Owed {
   readonly final: boolean;
 }
 /** Seconds between two shots that were owed. */
-const QUICK_FIRE = 0.055;
+const QUICK_FIRE = 0.045;
 
 const lettersIn = (text: string): number => text.replaceAll(' ', '').length;
 
@@ -254,9 +257,14 @@ export class Simulation {
   private nextId = 1;
   /** What is left in your guns. */
   readonly guns: Magazines;
-  /** Letters that wait for the gun. */
+  readonly express = new Express();
+  /** Letters that wait for the gun, or rather for your next key: no shot ever goes off by itself. */
   private owed: Owed[] = [];
+  /** That key has been pressed. */
+  private released = false;
   private nextShot = 0;
+  /** Seconds since you last pressed a key. */
+  private resting = 0;
 
   private readonly arrivals: Arrivals;
   private readonly bag: WordBag;
@@ -308,7 +316,19 @@ export class Simulation {
 
   /** Another gun in your hands. */
   takeWeapon(kind: WeaponKind): void {
-    if (this.guns.take(kind)) this.events.push({ type: 'reload', weapon: kind });
+    if (!this.guns.take(kind)) return;
+    this.released = false;
+    this.haveEnough();
+  }
+
+  /** You are typing a word, but its shots still wait for the gun, or for your next key. */
+  get holding(): boolean {
+    return this.locked !== null && this.locked !== this.shield?.word && (!this.guns.ready || (this.owed.length > 0 && !this.released));
+  }
+
+  /** Only the last letter is missing, and the gun can't shoot yet. The shot that kills goes off when you press the key, never later. */
+  get waiting(): boolean {
+    return !this.guns.ready && this.holding && lettersIn(this.locked!.text.slice(this.locked!.typed)) === 1;
   }
 
   get target(): Target | null {
@@ -327,7 +347,7 @@ export class Simulation {
 
   /** How fast the world around you runs now: 1 is normal. Pass `update` that much less time. */
   get pace(): number {
-    return this.slow.pace;
+    return Math.min(this.slow.pace, this.express.pace);
   }
 
   private get untouchable(): boolean {
@@ -350,9 +370,9 @@ export class Simulation {
   /** Everything that can be typed now, nearest first. */
   targets(): Target[] {
     const near = this.zombies.filter((z) => this.isVisible(z)).sort((a, b) => a.distance - b.distance);
-    const seen: Target[] = near.flatMap((zombie) => zombie.words.filter((word) => !finished(word) && this.canRead(zombie, word)).map((word) => ({ word, zombie })));
+    const seen: Target[] = near.flatMap((zombie) => zombie.words.filter((word) => this.canRead(zombie, word)).map((word) => ({ word, zombie })));
     const { canister, canBeShot } = this.powers;
-    if (canister && canBeShot && this.blackout === 0 && !finished(canister.word)) seen.push({ word: canister.word, zombie: null });
+    if (canister && canBeShot && this.blackout === 0) seen.push({ word: canister.word, zombie: null });
     if (this.shield && !this.shield.up) seen.push({ word: this.shield.word, zombie: null, shield: true });
     return seen;
   }
@@ -366,6 +386,8 @@ export class Simulation {
 
   /** `real` is the time that passed for you, if everything around you is slowed down. After death only the zombies move on. */
   update(dt: number, real = dt): void {
+    const crossing = this.zombies.some((z) => z.doing.name === 'entering' && z.doing.way !== 'stairs');
+    this.express.update(dt, !crossing);
     if (this.death) {
       this.tearApart(dt, real);
       return;
@@ -375,12 +397,14 @@ export class Simulation {
     this.blackout = Math.max(0, this.blackout - dt);
     this.slow.update(real);
     this.safeFor = Math.max(0, this.safeFor - real);
+    // Nobody can look away while the train comes.
+    if (this.express.pace < 1) this.safeFor = Math.max(this.safeFor, SLOW.master.safe);
     this.closeCallIn = Math.max(0, this.closeCallIn - real);
     this.lately = this.lately.map((ago) => ago + real).filter((ago) => ago <= SPREE.within);
     // Whatever has to do with your fingers keeps to your own time.
     for (const word of this.vanished) word.left -= real;
     this.vanished = this.vanished.filter((word) => word.left > 0);
-    this.typing.pass(real, this.targets().length > 0);
+    this.typing.pass(real, !this.waiting && this.targets().length > 0);
     movePlayer(this.player, this.moveDirection, dt);
     this.updateGun(real);
 
@@ -424,6 +448,12 @@ export class Simulation {
       this.interrupted = this.locked;
       this.locked = shield.word;
     }
+    this.resting = 0;
+    if (this.waiting) {
+      this.events.push({ type: 'notReady' });
+      return;
+    }
+    const begins = !this.locked;
     if (!this.locked) {
       const gone = this.vanished.find(expects);
       if (!gone?.following) this.locked = this.targets().find(({ word }) => expects(word))?.word ?? null;
@@ -442,6 +472,13 @@ export class Simulation {
       return;
     }
     const { word, zombie } = target;
+    if (begins && !target.shield) {
+      this.haveEnough();
+      if (this.waiting) {
+        this.events.push({ type: 'notReady' });
+        return;
+      }
+    }
     const at = word.typed++;
     if (word.text[word.typed] === ' ') word.typed++;
     this.typing.hit(word, at, late);
@@ -453,14 +490,31 @@ export class Simulation {
       if (final) this.raiseShield();
       return;
     }
-    // You can always go on typing. While the gun is being reloaded, the shots have to wait.
-    if (final) {
-      this.locked = null;
-      // Its shots wait for the new magazine, but a finished word counts at once where every second does.
-      if (zombie && !this.guns.ready) this.holdUp(zombie);
-    }
+    if (final) this.locked = null;
     this.owed.push({ word, zombieId: zombie?.id ?? null, letter: at, final });
-    if (this.owed.length === 1 && this.guns.ready) this.fireNext();
+    if (!this.guns.ready) return;
+    // One key, one shot. Those that had to wait for the gun go along, and the last letter never waits for them.
+    this.released = true;
+    do this.fireNext();
+    while (final && this.owed.length > 0 && this.guns.ready);
+  }
+
+  /** A gun never runs dry in the middle of a word: if the rest of this one takes more rounds than there are, it is reloaded first. */
+  private haveEnough(): void {
+    const word = this.locked === this.shield?.word ? null : this.locked;
+    const needs = this.owed.length + (word ? lettersIn(word.text.slice(word.typed)) : 0);
+    if (this.guns.left < Math.max(1, needs)) this.reload();
+  }
+
+  private reload(): void {
+    if (this.guns.reload()) this.events.push({ type: 'reload', weapon: this.guns.kind });
+  }
+
+  /** A word is done. This is the moment to reload: if hardly anything is left after a kill, or too little for whoever is next. */
+  private lookAtMagazine(killed: boolean): void {
+    const { guns } = this;
+    const next = this.targets().find(({ shield }) => !shield)?.word;
+    if ((killed && guns.isDown(RELOADS_AT.kill)) || (next && guns.left < lettersIn(next.text.slice(next.typed)))) this.reload();
   }
 
   /** Fires the first letter that waits, if what it was meant for is still there. */
@@ -468,21 +522,29 @@ export class Simulation {
     const { word, zombieId, letter, final } = this.owed.shift()!;
     const zombie = this.zombies.find((z) => z.id === zombieId) ?? null;
     if (zombie ? !zombie.words.includes(word) : this.canister?.word !== word) return;
-    const empty = this.guns.spend();
+    this.guns.spend();
     this.nextShot = QUICK_FIRE;
     this.events.push({ type: 'shot', zombieId, head: word.head, letter, length: word.text.length, final });
-    if (empty) this.events.push({ type: 'reload', weapon: this.guns.kind });
-    if (!final) return;
-    this.score.word(lettersIn(word.text));
-    if (!zombie) this.usePower();
-    else if (this.loseWord(zombie, word, 'shot') && this.powers.chains > 0) this.chainFrom(zombie);
+    if (final) {
+      this.score.word(lettersIn(word.text));
+      const killed = zombie !== null && this.loseWord(zombie, word, 'shot');
+      if (!zombie) this.usePower();
+      else if (killed && this.powers.chains > 0) this.chainFrom(zombie);
+      this.lookAtMagazine(killed);
+    }
+    // Only a word that no magazine is large enough for gets this far.
+    if (this.guns.left === 0) this.reload();
   }
 
   /** `real` is your own time: slow motion doesn't slow your hands. */
   private updateGun(real: number): void {
-    if (this.guns.update(real)) this.events.push({ type: 'reloaded', weapon: this.guns.kind });
+    const { guns } = this;
+    if (guns.update(real)) this.events.push({ type: 'reloaded', weapon: guns.kind });
     this.nextShot -= real;
-    while (this.owed.length > 0 && this.guns.ready && this.nextShot <= 0) this.fireNext();
+    while (this.released && this.owed.length > 0 && guns.ready && this.nextShot <= 0) this.fireNext();
+    if (this.owed.length === 0 || !guns.ready) this.released = false;
+    this.resting += real;
+    if (this.resting >= RELOADS_AT.rest && this.owed.length === 0 && !this.locked && guns.isDown(RELOADS_AT.idle)) this.reload();
   }
 
   releaseTarget(): void {
@@ -581,18 +643,14 @@ export class Simulation {
     return false;
   }
 
-  /** The Hive, reared up over the barricade, needs a little longer before it bursts through. */
-  private holdUp({ doing }: Zombie): void {
-    if (doing.name === 'breaching') doing.time = Math.max(0, doing.time - BREACH.flinch);
-  }
-
   /** One of The Hive's bodies is shot to pieces. Whatever it was about to throw is gone, and the ring staggers. */
   private loseBody(z: Zombie, head: number): void {
     const { by, lasts, swing } = HIVE.recoil;
     this.globs = this.globs.filter((g) => g.zombieId !== z.id || g.head !== head || g.timeLeft <= POISON.travel);
     // Away from the side that was hit.
     z.spin += swing * (Math.sign(turnedAway(z, head, this.player.x)) || 1);
-    if (z.doing.name === 'breaching') this.holdUp(z);
+    // Reared up over the barricade it needs a little longer before it bursts through.
+    if (z.doing.name === 'breaching') z.doing.time = Math.max(0, z.doing.time - BREACH.flinch);
     else this.stagger(z, by, lasts);
   }
 
@@ -613,8 +671,8 @@ export class Simulation {
 
   private updatePowers(dt: number): void {
     const { canister } = this;
-    // It stays while you type its word, and until the last shot has hit it.
-    this.powers.update(dt, this.kills, this.zombies, canister !== null && (this.locked === canister.word || finished(canister.word)), () => {
+    // It stays while you type its word.
+    this.powers.update(dt, this.kills, this.zombies, canister !== null && this.locked === canister.word, () => {
       const text = this.bag.pick({ grades: levelOf(this.level).grades, blocked: this.lettersOnScreen() });
       return text === null ? null : { text, typed: 0, head: 0 };
     });
@@ -678,7 +736,9 @@ export class Simulation {
 
   /** Mostly the tunnel. Other ways in are closer to you, so they are only used while the station is quiet. */
   private chooseWay(kind: ZombieKind): Entrance | 'tunnel' {
-    const ways = ENTRANCES[kind].filter((way) => !this.zombies.some((z) => z.doing.name === 'entering' && z.doing.way === way));
+    // Nobody steps onto the track in front of a train, or when one may soon be due.
+    const quiet = !this.express.due && !this.zombies.some((z) => z.kind === 'conductor' && wordsLeft(z) <= 2);
+    const ways = ENTRANCES[kind].filter((way) => (way === 'stairs' || quiet) && !this.zombies.some((z) => z.doing.name === 'entering' && z.doing.way === way));
     const near = this.zombies.filter((z) => z.distance < SPAWN.sideClear).length;
     if (this.nextId === 1 || ways.length === 0 || near > 1 || this.random() >= SPAWN.sideChance) return 'tunnel';
     return ways[Math.floor(this.random() * ways.length)]!;
@@ -718,10 +778,8 @@ export class Simulation {
 
   /** The Hive turns round and round, but never so far that you see none of the heads that still live. */
   private roll(z: Zombie, dt: number): void {
-    // A head whose word is finished is as good as gone, even if its shots still wait for a new magazine.
-    const living = z.words.filter((word) => !finished(word));
-    const enough = Math.min(HIVE.shows, living.length);
-    const shows = (by: number) => living.filter(({ head }) => Math.abs(turnedAway(z, head, this.player.x, by)) < HIVE.reads - 0.12).length >= enough;
+    const enough = Math.min(HIVE.shows, z.words.length);
+    const shows = (by: number) => z.words.filter(({ head }) => Math.abs(turnedAway(z, head, this.player.x, by)) < HIVE.reads - 0.12).length >= enough;
     const way = Math.sign(z.spin) || 1;
     let wanted = way * HIVE.spin;
     if (!shows(0)) {
@@ -739,7 +797,7 @@ export class Simulation {
     const { doing } = z;
     const before = { x: z.x, distance: z.distance };
     const spits = doing.name === 'attacking' && doing.kind === 'spit';
-    if (doing.name !== 'walking') doing.time += spits ? this.gathering(dt, ATTACKS.spit.warning - doing.time, 0) : dt;
+    if (doing.name !== 'walking') doing.time += spits ? this.gathering(dt, ATTACKS.spit.warning - doing.time, 0) : doing.name === 'breaching' && !this.guns.ready ? dt * BREACH.waits : dt;
     switch (doing.name) {
       case 'entering':
         Object.assign(z, follow(doing.way, doing.time, place));
@@ -771,8 +829,7 @@ export class Simulation {
       }
       case 'breaching':
         z.speed = z.drift = 0;
-        // Once you have typed all it had, only the shots are missing. It can't win any more.
-        if (doing.time >= BREACH.rears && !z.words.every(finished)) this.breakThrough(z);
+        if (doing.time >= BREACH.rears) this.breakThrough(z);
         return;
       case 'attacking':
         this.moveWhileAttacking(z, doing, before, dt);
@@ -1237,7 +1294,8 @@ export class Simulation {
     const forward = this.random() < FORWARD[z.kind];
     this.events.push({ type: 'killed', kind: z.kind, zombieId: id, head, by, forward });
     this.celebrate(z, by);
-    // Those that die in the water sink, and so does The Conductor. The others lie a step ahead of where they stood, or a step behind.
+    if (z.kind === 'conductor') this.express.call(z);
+    // Those that die in the water sink, and the train takes The Conductor. The others lie a step ahead of where they stood, or a step behind.
     if (this.bodiesStay && z.height > -0.3 && z.kind !== 'conductor') this.bodies.push({ id, kind: z.kind, x: z.x, distance: Math.max(ARRIVED, z.distance + (forward ? -0.7 : 0.45)) });
     if (this.bodies.length > BODIES.most) this.bodies.shift();
     if (z.kind !== 'bloater') return;

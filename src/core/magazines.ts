@@ -23,28 +23,35 @@ export class Magazines {
     return this.reloading === null && this.left > 0;
   }
 
-  /** Uses up one round. Returns true when it was the last: then the reload begins by itself. */
-  spend(): boolean {
+  /** At most this share of a full magazine is left. */
+  isDown(to: number): boolean {
+    return this.left <= this.holds * to;
+  }
+
+  /** Uses up one round. */
+  spend(): void {
     this.rounds[this.kind]--;
-    if (this.left > 0) return false;
+  }
+
+  /** Changes the magazine. Returns false when that is going on already, or the gun is still full. */
+  reload(): boolean {
+    if (this.reloading !== null || this.left === this.holds) return false;
     this.reloading = 0;
     return true;
   }
 
-  /** You put this gun away and draw another. A reload that isn't finished starts again when you come back. */
+  /** You put this gun away and draw another. A reload that isn't finished is lost: the gun keeps what it had. */
   take(kind: WeaponKind): boolean {
     if (kind === this.kind) return false;
     this.kind = kind;
-    this.reloading = this.left > 0 ? null : 0;
-    return this.reloading !== null;
+    this.reloading = null;
+    return true;
   }
 
   /** There is a moment to spare: this gun gets a new magazine, unless it is still full. The others get theirs unseen. */
   fillUp(): boolean {
     for (const kind of WEAPON_KINDS) if (kind !== this.kind) this.rounds[kind] = WEAPONS[kind].rounds;
-    if (this.reloading !== null || this.left === this.holds) return false;
-    this.reloading = 0;
-    return true;
+    return this.reload();
   }
 
   /** Returns true at the moment the gun can shoot again. */

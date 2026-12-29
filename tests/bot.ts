@@ -63,6 +63,8 @@ export class Bot {
       this.busy = (skill.look + 0.05 * (sim.targets().length - 1)) * (0.7 + 0.6 * this.random());
       return;
     }
+    // The last letter waits until the gun is ready. You hear when it is.
+    if (!target.shield && sim.waiting) return;
     const right = this.random() < skill.accuracy;
     sim.typeLetter(right ? word.text[word.typed]! : 'z' === word.text[word.typed] ? 'q' : 'z');
     this.busy += (12 / skill.wpm) * (0.7 + 0.6 * this.random()) * awkward(word.text);

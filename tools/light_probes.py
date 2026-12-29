@@ -13,7 +13,7 @@ import bpy
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-XS = np.arange(-4.75, 4.76, 0.95)
+XS = np.arange(-9.5, 4.76, 0.95)  # from the wreck's door to the right wall
 YS = np.arange(-0.5, 27.1, 1.25)  # distance ahead of the barricade
 ZS = np.array([0.35, 1.65])
 HALF = 0.012

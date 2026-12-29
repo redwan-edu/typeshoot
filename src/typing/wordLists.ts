@@ -181,7 +181,7 @@ export const WORDS_BY_TIER: readonly (readonly string[])[] = [
 /** What The Conductor announces. Four sections each, typed without the spaces. */
 export const SENTENCES: readonly (readonly [string, string, string, string])[] = [
   ['mind the gap between', 'the last train home', 'and the open mouth', 'of the dark tunnel'],
-  ['please stand behind', 'the yellow line until', 'every passenger', 'has stopped breathing'],
+  ['please stand behind', 'the yellow line until', 'every passenger has', 'stopped breathing'],
   ['this train does not', 'stop at any station', 'where people are', 'still alive'],
   ['all tickets must', 'be shown to me', 'before the doors', 'close forever'],
   ['keep your arms', 'and your legs', 'inside the carriage', 'or lose them'],

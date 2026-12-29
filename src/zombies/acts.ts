@@ -286,7 +286,22 @@ export class Acts {
 
   private enter({ way, time }: Extract<Doing, { name: 'entering' }>, wish: Wish): number {
     if (way === 'train') {
-      return time < 2.7 ? this.getUp(time / 2.7, 0.1) : 0;
+      if (time < 1.75) return this.getUp(time / 1.75, 0.1);
+      if (time < 3.12) {
+        // Down onto the stones.
+        if (time < 2.35) return 0;
+        DROPPING.sample((time - 2.4) / 0.46, this.over.pose, this.mirrored);
+        if (time < 2.86) this.landed = 0;
+        return 0.75 * smooth(2.35, 2.6, time) * smooth(3.12, 2.86, time);
+      }
+      // Through the water, arms out, and up the last step on one knee.
+      wish.spread = 0.3 * smooth(3.12, 3.45, time) * smooth(4.7, 4.4, time);
+      if (time < 4.7 || time > 6.1) return 0;
+      const step = time - 4.7;
+      this.floor = step > 0.75;
+      this.footing = step > 0.75 ? 1 : 0;
+      CLIMB.sample(0.75 + step * 0.95, this.over.pose, this.mirrored);
+      return 0.9 * smooth(0, 0.28, step) * smooth(1.35, 0.95, step);
     }
     if (way === 'stairs') {
       if (time < 1.1 || time > 2.2) return 0;

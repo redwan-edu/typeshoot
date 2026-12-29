@@ -33,6 +33,8 @@ body { margin: 0; overflow: hidden; background: #05080a; color: #e8f0f0; font-fa
 .word span { display: inline-block; }
 .word { position: absolute; left: 0; top: 0; padding: 0.06em 0.35em; white-space: nowrap; color: #ffe3b4; will-change: transform; text-shadow: 0 0.05em 0 #3a0d02, 0 -0.03em 0 #2a0800, 0 0 0.16em #ff7a1f, 0 0 0.5em #e0440a; background: radial-gradient(closest-side, rgb(12 3 0 / 0.86) 62%, rgb(12 3 0 / 0.55) 82%, transparent); }
 .word .typed { color: #7a2c12; text-shadow: 0 0.05em 0 #160400; opacity: 0.6; animation: burn 0.42s ease-out; }
+/* These letters wait for the gun. */
+.word.held .typed { color: #ff9a3f; opacity: 0.85; animation: none; }
 .word.ash { animation: ash 0.36s ease-in forwards; }
 .word.ash .typed { opacity: 1; }
 /* White hot, then orange, then only a scar is left. */
@@ -44,7 +46,8 @@ body { margin: 0; overflow: hidden; background: #05080a; color: #e8f0f0; font-fa
 @keyframes ash { from { opacity: 1; } to { opacity: 0; translate: 0 -0.7em; } }
 /* Small print above a word: marks for words still to come, or what a canister does. */
 .word i { position: absolute; left: 50%; bottom: 96%; translate: -50% 0; font: 700 0.42em/1 var(--letters); letter-spacing: 0.3em; margin-right: -0.3em; color: #ff9a4a; text-shadow: 0 0 0.4em #000, 0 0 0.7em #e0440a; }
-#words.dark .word { background: none; text-shadow: 0 0 0.16em #ff9a3f, 0 0 0.6em #ff6a1a, 0 0 1.5em #e0440a, 0 0 3em #a02a00; }
+/* The wide glow is a plain gradient. As a blurred shadow it cost a visible stutter when the lights went out over a crowd. */
+#words.dark .word { background: radial-gradient(closest-side, rgb(224 68 10 / 0.42), rgb(160 42 0 / 0.16) 60%, transparent); text-shadow: 0 0 0.16em #ff9a3f, 0 0 0.5em #ff6a1a; }
 .canister, #power { --glow: #59c8ff; }
 :is(.canister, #power)[data-power="chain"] { --glow: #b98aff; }
 :is(.canister, #power)[data-power="shockwave"] { --glow: #ffb04a; }
@@ -100,7 +103,6 @@ body { margin: 0; overflow: hidden; background: #05080a; color: #e8f0f0; font-fa
 #sign::before { top: 0; }
 #sign::after { bottom: 0; }
 #sign strong { font: 900 4.2em/0.9 var(--stencil); letter-spacing: 0.05em; text-transform: uppercase; color: var(--bone); }
-#sign span { font-size: 1.05em; white-space: pre; color: var(--faded); }
 #sign.cleared strong { color: var(--laser); text-shadow: 0 0 0.35em rgb(93 242 255 / 0.4), 0 0.03em 0.06em #000; }
 #sign.cleared::before, #sign.cleared::after { background: linear-gradient(90deg, transparent, var(--laser) 20%, var(--laser) 80%, transparent); }
 @keyframes sign { 0% { opacity: 0; scale: 1.12; } 9% { opacity: 1; scale: 1; } 82% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: 0.98; visibility: hidden; } }
@@ -164,9 +166,19 @@ body { margin: 0; overflow: hidden; background: #05080a; color: #e8f0f0; font-fa
 #ruler b.hit { border-top-color: #ff6a55; }
 #ruler b span { position: absolute; bottom: 0.85em; left: 0; translate: -50% 0; font: 600 0.92em/1 var(--plain); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* The magazine of your gun as a hologram. It is drawn in hologram.ts, which needs the same shape. */
-#ammo { position: absolute; right: calc(var(--edge) * 0.4); bottom: calc(var(--edge) * 0.4); width: 19em; aspect-ratio: 17 / 12.5; background: radial-gradient(closest-side, rgb(3 14 18 / 0.62), rgb(3 14 18 / 0.34) 60%, transparent); }
-#ammo canvas { display: block; width: 100%; height: 100%; }
+/* Bottom right: the rounds in your gun, made like the health at the other end. */
+#ammo { position: absolute; right: var(--edge); bottom: var(--edge); display: grid; grid-template: auto auto auto / 1fr auto auto; align-items: baseline; column-gap: 0.2em; width: 11.5em; padding: 0.6em 0.85em 0.75em 1.3em; border-right: 0.2em solid var(--rust); background: var(--grime), linear-gradient(-90deg, rgb(12 10 8 / 0.78), rgb(12 10 8 / 0.5)); clip-path: polygon(1em 0, 100% 0, 100% 100%, 0 100%, 0 1em); }
+#ammo span { grid-area: 1 / 1 / 2 / -1; text-align: right; font-size: 0.86em; color: var(--faded); }
+#ammo b { grid-area: 2 / 2 / 3 / 3; font: 800 2.9em/1 var(--stencil); font-variant-numeric: tabular-nums; color: var(--bone); }
+#ammo small { grid-area: 2 / 3 / 3 / 4; font-size: 1.05em; font-variant-numeric: tabular-nums; color: var(--faded); }
+#ammo i { grid-area: 3 / 1 / 4 / -1; height: 0.34em; margin-top: 0.35em; background: linear-gradient(var(--bone) 0 0) 100% 0 / calc(var(--full, 1) * 100%) 100% no-repeat rgb(230 223 205 / 0.16); }
+#ammo.low b { color: var(--rust); }
+#ammo.low i { background-image: linear-gradient(var(--rust) 0 0); }
+#ammo.last b { color: #ff6a55; }
+#ammo.last i { background-image: linear-gradient(#ff6a55 0 0); }
+#ammo.busy span { color: var(--rust); }
+#ammo.busy b { opacity: 0.35; }
+#ammo.busy i { background-image: linear-gradient(var(--rust) 0 0); }
 
 #power { position: absolute; left: 50%; bottom: 5.8em; translate: -50% 0; min-width: 11em; padding: 0.4em 0.9em 0.55em; text-align: center; color: var(--glow); background: rgb(12 10 8 / 0.6); }
 #power i { position: absolute; left: 0; bottom: 0; width: 100%; height: 0.2em; background: linear-gradient(var(--glow) 0 0) center / calc(var(--left) * 100%) 100% no-repeat rgb(0 0 0 / 0.6); }
@@ -185,6 +197,9 @@ body { margin: 0; overflow: hidden; background: #05080a; color: #e8f0f0; font-fa
 #current .typed { opacity: 0.3; }
 #current .next { color: var(--laser); }
 #current.misfire { color: var(--danger); }
+/* What you type during a reload waits for the gun. */
+#current.held .typed { opacity: 0.75; color: var(--rust); }
+#current.busy::after { content: "Reloading"; position: absolute; left: 50%; top: 120%; translate: -50% 0; font: 700 0.42em/1 var(--stencil); letter-spacing: 0.12em; text-transform: uppercase; color: var(--rust); }
 
 /* Words would show through the menus. The settings leave them, so you see what you change. */
 body:has(#screen:not([hidden])) :is(#current, #crosshair), body:has(#screen:not([hidden], [data-screen="settings"])) #words { visibility: hidden; }

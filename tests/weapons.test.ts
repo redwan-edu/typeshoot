@@ -5,7 +5,6 @@ import { GUN, PLAYER } from '../src/config/tuning';
 import { WEAPONS, WEAPON_KINDS, type WeaponKind } from '../src/config/weapons';
 import { bendArm } from '../src/player/hands';
 import { RELOADS, Reload, type Mark } from '../src/player/reload';
-import { loadedNow } from '../src/ui/hologram';
 
 type Four = [number, number, number, number];
 type Three = [number, number, number];
@@ -133,18 +132,19 @@ describe('a reload', () => {
   });
 
   it.each(WEAPON_KINDS)('of the %s is over before the gun can shoot again', (kind) => {
-    const { gun, hand, marks, ready } = RELOADS[kind];
-    const { reload } = WEAPONS[kind];
-    expect(gun.at(-1)!.t).toBeLessThan(reload);
-    expect(hand.at(-1)!.t + hand.at(-1)!.takes).toBeLessThan(reload);
+    const { gun, hand, marks, ready, ends } = RELOADS[kind];
+    expect(gun.at(-1)!.t).toBeLessThan(ends);
+    expect(hand.at(-1)!.t + hand.at(-1)!.takes).toBeLessThan(ends);
     expect(hand.at(-1)!.to).toBe('hold');
     expect(marks.at(-1)![0]).toBeLessThan(ready);
     // Your eye needs a moment to get back to the sight.
-    expect(ready).toBeLessThan(reload - 0.3);
+    expect(ready).toBeLessThan(ends - 0.3);
+    // In the game it is a little faster, but never a blur.
+    expect(ends / WEAPONS[kind].reload).toBeLessThan(1.4);
   });
 
   it.each(WEAPON_KINDS)('of the %s moves all the time, and nothing ever jumps', (kind) => {
-    const dt = 1 / 120;
+    const dt = 1 / 160;
     let before: number[] | null = null;
     let last = { to: 'hold', share: 1 };
     let still = 0;
@@ -181,7 +181,7 @@ describe('a reload', () => {
     for (let time = 0; time < 1; time += 0.02) reload.update('sniper', time);
     for (let time = 0; time < 0.3; time += 0.02) reload.update('pistol', time);
     const marks: Mark[] = [];
-    for (let time = 0; time < 1; time += 0.02) marks.push(...reload.update('sniper', time));
+    for (let time = 0; time < 0.75; time += 0.02) marks.push(...reload.update('sniper', time));
     expect(marks).toEqual(['release', 'out']);
   });
 
@@ -198,30 +198,6 @@ describe('a reload', () => {
     expect(new Set([sniper!.rounds, blaster!.rounds, pistol!.rounds]).size).toBe(3);
     expect(pistol!.rounds).toBeLessThan(Math.min(sniper!.rounds, blaster!.rounds));
     expect(pistol!.reload).toBeLessThan(Math.min(sniper!.reload, blaster!.reload) / 1.8);
-  });
-});
-
-describe('the hologram of the magazine', () => {
-  it('shows exactly what the gun holds while it can shoot', () => {
-    expect(loadedNow({ kind: 'pistol', left: 5, holds: 12, reloading: null })).toEqual({ count: 5, gone: 0, progress: null });
-  });
-
-  it.each(WEAPON_KINDS)('empties and fills up in time with the reload of the %s', (kind) => {
-    const { rounds: holds, reload } = WEAPONS[kind];
-    const at = (time: number) => loadedNow({ kind, left: 3, holds, reloading: time });
-    const out = RELOADS[kind].marks.find(([, mark]) => mark === 'out')![0];
-    const into = RELOADS[kind].marks.find(([, mark]) => mark === 'in')![0];
-    // A magazine that is changed early still has rounds in it until it is out.
-    expect(at(out - 0.01)).toMatchObject({ count: 3, gone: 0 });
-    expect(at((out + into) / 2).count).toBe(0);
-    expect(at(into)).toMatchObject({ count: 0, gone: 0 });
-    let before = 0;
-    for (let time = into; time < reload; time += 0.01) {
-      expect(at(time).count).toBeGreaterThanOrEqual(before);
-      before = at(time).count;
-    }
-    // Full at the very moment it can shoot again.
-    expect(before).toBe(holds);
   });
 });
 

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { EXPRESS, TRACK } from '../config/tuning';
 import type { Assets } from './assets';
 import type { LightLevels } from './lightShow';
+import { shared } from './shared';
 import { LIGHT_COLOURS } from './materials';
 
 interface ProbeFile {
@@ -13,6 +15,8 @@ interface ProbeFile {
 }
 
 const GROUPS = ['steady', 'flicker', 'train', 'red'] as const;
+/** How much of the train's light falls on surfaces that face right, left, up, down, towards the player and away from them. */
+const SHINES = [0.06, 1, 0.4, 0.25, 0.45, 0.45] as const;
 /** Two heights, each with light from six directions: right, left, up, down, player's side, far side. */
 export const PROBE_VALUES = 12;
 
@@ -64,5 +68,23 @@ export class LightProbes {
         target.z += colour.b * light;
       });
     }
+    this.addTrain(x, distance, out);
+  }
+
+  /** The lit train and its blue wave shine on whoever is beside them, mostly from the left. */
+  private addTrain(x: number, distance: number, out: readonly THREE.Vector3[]): void {
+    const { x: nose, y: tail, z: bright } = shared.uExpress.value;
+    if (bright === 0) return;
+    const { smoothstep } = THREE.MathUtils;
+    const there = smoothstep(-distance, nose - 5, nose + 2) * (1 - smoothstep(-distance, tail - 3, tail + 5));
+    const near = there / (1 + ((x - TRACK.free - EXPRESS.half) / 2.2) ** 2);
+    if (near < 0.004) return;
+    const [blue, warm] = [shared.uBlue.value * near * Math.PI, bright * near * Math.PI];
+    out.forEach((target, k) => {
+      const share = SHINES[k % 6]!;
+      target.x += (0.05 * blue + 0.16 * warm) * share;
+      target.y += (0.24 * blue + 0.14 * warm) * share;
+      target.z += (0.33 * blue + 0.1 * warm) * share;
+    });
   }
 }

@@ -72,6 +72,7 @@ export function startDevTools(access: Access): void {
       if (sim.spawningOff) sim.zombies.length = 0;
     }),
     shockwave: playing((sim) => sim.shockwave()),
+    train: playing((sim) => void view.prepare('conductor').then(() => sim.express.call({ id: -1, x: 0, distance: 8 }))),
   });
   const power = (kind: PowerKind) =>
     playing((sim) => {

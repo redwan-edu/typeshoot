@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { EXPRESS, TRACK } from '../config/tuning';
 import { SHOT_PARS, shineAlongShot, shotLight } from '../effects/shots';
 import { POOLS } from '../effects/pools';
 import { shared } from './shared';
@@ -65,6 +66,8 @@ export const SURFACES: Record<string, MaterialSpec> = {
  * the first spot light) works normally, and so does the laser (always the first point light).
  */
 const LIGHTS = fewerLights(shineAlongShot(THREE.ShaderChunk.lights_fragment_begin), 1, 1)
+  // The lamp that stands for the passing train is for zombies only: see expressLight(). It is the only one that reaches so far.
+  .replace(/(getPointLightInfo\([^;]+;)/, '$1\n    directLight.color *= step( pointLight.distance, 16.0 );')
   .replace('#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )', 'vec3 beamDiffuse = vec3( 0.0 );\n#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )')
   .replace(/(getPointLightInfo\([^;]+;[\s\S]*?RE_Direct\([^;]+;)/, `$1
     #if UNROLLED_LOOP_INDEX == 0
@@ -143,6 +146,26 @@ const PARS = /* glsl */ `
     return ${(Object.values(LIGHT_COLOURS) as THREE.Color[])
       .map((c, i) => `light.${'xyzw'[i]} * vec3( ${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)} )`)
       .join(' + ')};
+  }
+
+  uniform vec4 uExpress;
+  uniform float uBlue;
+  // The lit train on the free track: a long row of windows on either side, and two headlights ahead of it.
+  vec3 expressLight( vec3 at, vec3 facing ) {
+    float aside = at.x - ${TRACK.free.toFixed(2)};
+    vec2 off = vec2( sign( aside ) * ${(EXPRESS.half + 0.03).toFixed(2)} - aside, 1.4 - at.y );
+    float far = max( 0.4, length( off ) );
+    vec2 ends = uExpress.xy - at.z;
+    ends *= inversesqrt( far * far + ends * ends );
+    float row = 0.5 * ( ends.y - ends.x ) / far * clamp( dot( facing.xy, off ) / far * 0.85 + 0.15, 0.0, 1.0 );
+    // Nothing of it falls under the carriages.
+    row *= smoothstep( 0.0, 0.5, abs( aside ) - ${EXPRESS.half.toFixed(2)} + 0.25 );
+    vec3 ahead = at - vec3( ${TRACK.free.toFixed(2)}, 0.65, uExpress.x );
+    float way = max( 0.0, - ahead.z );
+    float cone = way > 0.0 ? exp( - dot( ahead.xy, ahead.xy ) / ( 1.2 + 0.045 * way * way ) ) * clamp( 0.35 + facing.z, 0.0, 1.0 ) * smoothstep( 0.0, 3.0, way ) / ( 1.0 + 0.012 * way * way ) : 0.0;
+    // The blue wave reaches further, and gets around corners.
+    float glow = 0.5 * ( ends.y - ends.x ) / far * clamp( dot( facing.xy, off ) / far * 0.6 + 0.4, 0.0, 1.0 );
+    return vec3( 1.0, 0.86, 0.62 ) * ( 4.2 * row * uExpress.z + 2.6 * cone * uExpress.w ) + vec3( 0.10, 0.52, 0.72 ) * uBlue * glow * ( 0.75 + 0.5 * texture2D( uNoise, vec2( at.z * 0.05 + uTime * 0.6, uTime * 0.23 ) ).r );
   }
 `;
 
@@ -232,6 +255,7 @@ const MAPS = /* glsl */ `
   float bend = clamp( ( dot( bumpWorld, toLight ) + 0.45 ) / ( dot( normalize( vWorldFace ), toLight ) + 0.45 ), 0.35, 1.7 );
   float blocked = ( lampLit + 0.35 ) / ( lampTotal + 0.35 );
   vec3 baked = bakedLight( vLightMapUv ) * PI * mix( bend, 1.0, puddle ) * blocked;
+  if ( uExpress.z > 0.0 ) baked += expressLight( vWorld, bumpWorld );
   irradiance = baked;
   float reach = clamp( dot( baked, vec3( 0.333 ) ) * 1.6, 0.0, 1.0 );
   #if defined( USE_ENVMAP )
@@ -250,15 +274,45 @@ const MAPS = /* glsl */ `
   #endif
 `;
 
+/** What the shaking ground does to the scenery. `at` is a place in the station. */
+const QUAKES = /* glsl */ `
+  uniform float uQuake, uTime;
+  // What hangs from the ceiling swings: the lower, the further. Every lamp has its own beat, and the columns stand still.
+  vec3 swings( vec3 at ) {
+    float free = step( 2.5, at.y ) * step( abs( at.x ), 4.75 ) * smoothstep( 0.38, 0.52, abs( abs( at.x ) - 2.4 ) );
+    float beat = floor( at.z / 4.5 ) * 2.1 + step( 0.0, at.x ) * 1.3;
+    vec2 way = vec2( 0.085 * sin( uTime * 8.3 + beat ) + 0.03 * sin( uTime * 31.0 + beat * 3.0 ), 0.05 * sin( uTime * 7.1 + beat * 2.0 ) );
+    return vec3( way.x, 0.0, way.y ) * max( 0.0, 4.4 - at.y ) * free * uQuake;
+  }
+  // What stands around hops on the spot.
+  vec3 rattles( vec3 at ) {
+    return vec3( 0.005 * sin( uTime * 57.0 + at.z * 1.9 ), 0.016 * max( 0.0, sin( uTime * 43.0 + at.x * 2.1 + at.z * 1.7 ) ), 0.0 ) * uQuake;
+  }
+`;
+
+/** How a part of the scenery moves when the ground shakes. */
+export type Loose = 'fixed' | 'hangs' | 'stands';
+
+/** A lamp's tube swings along with its lamp. */
+export function letSwing(material: THREE.Material): void {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { uQuake: shared.uQuake, uTime: shared.uTime });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${QUAKES}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += swings( ( modelMatrix * vec4( position, 1.0 ) ).xyz );');
+  };
+  material.customProgramCacheKey = () => 'swings';
+}
+
 /** Turns a normal material into one lit by the baked light maps. */
-export function useBakedLight(material: THREE.MeshStandardMaterial, surface: Surface, grime: number, lightScale: THREE.Vector4): void {
+export function useBakedLight(material: THREE.MeshStandardMaterial, surface: Surface, grime: number, lightScale: THREE.Vector4, loose: Loose = 'fixed'): void {
   material.defines = { ...material.defines, POOLS, [`SURFACE_${surface.toUpperCase()}`]: '' };
   material.dithering = true;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared, shotLight, { uLightScale: { value: lightScale }, uGrime: { value: grime } });
+    Object.assign(shader.uniforms, shared, shotLight, { uLightScale: { value: lightScale }, uGrime: { value: grime }, uLoose: { value: new THREE.Vector2(Number(loose === 'hangs'), Number(loose === 'stands')) } });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorld;\nvarying vec3 vWorldFace;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorld = ( modelMatrix * vec4( position, 1.0 ) ).xyz;\nvWorldFace = mat3( modelMatrix ) * normal;');
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nvarying vec3 vWorldFace;\nuniform vec2 uLoose;\n${QUAKES}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorld = ( modelMatrix * vec4( position, 1.0 ) ).xyz;\nvWorldFace = mat3( modelMatrix ) * normal;\nif ( uQuake > 0.0 ) transformed += swings( vWorld ) * uLoose.x + rattles( vWorld ) * uLoose.y;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <lightmap_pars_fragment>', `#include <lightmap_pars_fragment>\n${PARS}`)
       .replace('#include <map_fragment>', COLOUR)

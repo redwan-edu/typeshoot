@@ -138,20 +138,6 @@ describe('The Hive at the barricade', () => {
     expect(hive.distance).toBeLessThan(-0.5);
   });
 
-  it('is held up by a finished word even while your gun is being reloaded', () => {
-    const { sim, hive } = facing(1.9);
-    hive.attackIn = 99;
-    while (hive.doing.name !== 'breaching') sim.update(STEP);
-    run(sim, BREACH.flinch * 2);
-    sim.guns.rounds[sim.guns.kind] = 0;
-    sim.guns.reloading = 0;
-    const before = hive.doing.name === 'breaching' ? hive.doing.time : NaN;
-    type(sim, sim.targets()[0]!.word.text);
-    expect(hive.doing).toEqual({ name: 'breaching', time: before - BREACH.flinch });
-    // The head is still there: nobody has shot it yet.
-    expect(hive.words).toHaveLength(10);
-  });
-
   it('is held up by every head it loses, and dies if you are quick', () => {
     const { sim, hive } = facing(1.9);
     hive.attackIn = 99;
@@ -159,7 +145,6 @@ describe('The Hive at the barricade', () => {
     const reared = sim.time;
     while (hive.words.length > 0 && !sim.dead) {
       run(sim, 0.8);
-      // Everything is typed: only the gun has to catch up.
       const [next] = sim.targets();
       if (next && !sim.dead) type(sim, next.word.text);
     }

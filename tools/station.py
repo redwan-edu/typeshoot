@@ -32,7 +32,15 @@ PILLARS = [(-2.4, 9), (2.4, 9), (-2.4, 18), (2.4, 18)]
 POST = (3.47, -0.85)
 # Height of its top above the platform.
 POST_TOP = 1.7
-LEFT, EDGE, RIGHT, CEILING = -9.0, -4.9, 5.6, 4.4
+LEFT, EDGE, RIGHT, CEILING = -13.1, -4.9, 5.6, 4.4
+# Middle of the track next to the platform, which stays free for the train that races through, and of the one behind it,
+# where the wreck stands. Must match TRACK in src/config/tuning.ts.
+TRACK, WRECK_TRACK = -6.95, -11.05
+# Steel columns between the two. None stands in the way from the wreck's open door to the platform.
+COLUMN_X, COLUMN_YS = -9.02, (2.25, 6.75, 11.25, 15.75, 20.25, 24.75)
+# Lamps on both sides of these columns. Lit only in the baked light.
+COLUMN_LAMPS = (6.75, 15.75, 24.75)
+WATER = -0.42
 BACK, END, TUNNEL_END = -4.0, 27.0, 42.0
 
 FIXTURES = [
@@ -226,7 +234,7 @@ def build_hall(b):
     b.span((EDGE + 0.14, 0, -0.02), (EDGE + 0.5, END, 0.012), "yellow")
     b.quad([(EDGE, END, -1.3), (EDGE, 0, -1.3), (EDGE, 0, -0.1), (EDGE, END, -0.1)][::-1], "dark_concrete")
     # Flooded track bed.
-    b.quad([(LEFT, BACK, -0.42), (EDGE, BACK, -0.42), (EDGE, TUNNEL_END, -0.42), (LEFT, TUNNEL_END, -0.42)], "water")
+    b.quad([(LEFT, BACK, WATER), (EDGE, BACK, WATER), (EDGE, TUNNEL_END, WATER), (LEFT, TUNNEL_END, WATER)], "water")
 
     # Ceiling and its beams.
     b.inside = Vector((0, 13, 2))
@@ -248,15 +256,22 @@ def build_hall(b):
         b.span((RIGHT - 0.03, y0, 0), (RIGHT, y1, 0.16), "dark_concrete", bevel=0.01)
     b.quad([(RIGHT, END, 2.9), (RIGHT, BACK, 2.9), (RIGHT, BACK, CEILING), (RIGHT, END, CEILING)], "plaster")
 
-    # Wall behind the player.
-    b.quad([(RIGHT, BACK, -0.6), (LEFT, BACK, -0.6), (LEFT, BACK, CEILING), (RIGHT, BACK, CEILING)], "tiles")
+    # Wall behind the player, open where the track comes in.
+    bore_l, bore_r, bore_h = -8.72, EDGE - 0.35, 3.7
+    for x0, x1, z0 in ((bore_r, RIGHT, -0.6), (LEFT, bore_l, -0.6), (bore_l, bore_r, bore_h)):
+        b.quad([(x1, BACK, z0), (x0, BACK, z0), (x0, BACK, CEILING), (x1, BACK, CEILING)], "tiles")
 
     # End wall with the zombie tunnel on the platform and the train tunnel on the track.
     gate_l, gate_r, gate_h = -4.55, 4.85, 3.3
     b.quad([(gate_r, END, 0), (RIGHT, END, 0), (RIGHT, END, gate_h), (gate_r, END, gate_h)], "tiles")
     b.quad([(EDGE - 0.35, END, -0.6), (gate_l, END, -0.6), (gate_l, END, gate_h), (EDGE - 0.35, END, gate_h)], "tiles")
     b.quad([(EDGE - 0.35, END, gate_h), (RIGHT, END, gate_h), (RIGHT, END, CEILING), (EDGE - 0.35, END, CEILING)], "plaster")
-    b.quad([(LEFT, END, 3.7), (EDGE - 0.35, END, 3.7), (EDGE - 0.35, END, CEILING), (LEFT, END, CEILING)], "plaster")
+    # Each track has a tunnel of its own.
+    far_r = bore_l - 0.62
+    b.quad([(LEFT, END, bore_h), (bore_r, END, bore_h), (bore_r, END, CEILING), (LEFT, END, CEILING)], "plaster")
+    b.quad([(far_r, END, -0.6), (bore_l, END, -0.6), (bore_l, END, bore_h), (far_r, END, bore_h)], "tiles")
+    for x0, x1 in ((LEFT, far_r), (bore_l, bore_r)):
+        b.span((x0, END - 0.1, bore_h - 0.02), (x1, END + 0.04, bore_h + 0.24), "concrete", bevel=0.02)
     b.span((gate_l, END - 0.08, gate_h - 0.02), (gate_r, END + 0.02, gate_h + 0.2), "rust", bevel=0.015)
     for x in (gate_l, gate_r):
         b.span((x - 0.1, END - 0.08, 0), (x + 0.1, END + 0.02, gate_h), "rust", bevel=0.015)
@@ -269,12 +284,17 @@ def build_hall(b):
         for x in (gate_l + 0.08, gate_r - 0.08):
             b.span((x - 0.08, y - 0.15, 0), (x + 0.08, y + 0.15, gate_h), "concrete", bevel=0.02)
         b.span((gate_l, y - 0.15, gate_h - 0.18), (gate_r, y + 0.15, gate_h), "concrete", bevel=0.02)
-    rail_r = EDGE - 0.35
-    b.inside = Vector((-7, 34, 1.5))
-    b.quad([(LEFT, END, -0.6), (LEFT, TUNNEL_END, -0.6), (LEFT, TUNNEL_END, 3.7), (LEFT, END, 3.7)], "dark_concrete")
-    b.quad([(rail_r, TUNNEL_END, -0.6), (rail_r, END, -0.6), (rail_r, END, 3.7), (rail_r, TUNNEL_END, 3.7)], "dark_concrete")
-    b.quad([(LEFT, TUNNEL_END, 3.7), (rail_r, TUNNEL_END, 3.7), (rail_r, END, 3.7), (LEFT, END, 3.7)], "dark_concrete")
-    b.quad([(LEFT, TUNNEL_END, -0.6), (rail_r, TUNNEL_END, -0.6), (rail_r, TUNNEL_END, 3.7), (LEFT, TUNNEL_END, 3.7)], "dark_concrete")
+    for x0, x1 in ((LEFT, far_r), (bore_l, bore_r)):
+        b.inside = Vector(((x0 + x1) / 2, 34, 1.5))
+        b.quad([(x0, END, -0.6), (x0, TUNNEL_END, -0.6), (x0, TUNNEL_END, bore_h), (x0, END, bore_h)], "dark_concrete")
+        b.quad([(x1, TUNNEL_END, -0.6), (x1, END, -0.6), (x1, END, bore_h), (x1, TUNNEL_END, bore_h)], "dark_concrete")
+        b.quad([(x0, TUNNEL_END, bore_h), (x1, TUNNEL_END, bore_h), (x1, END, bore_h), (x0, END, bore_h)], "dark_concrete")
+    # The far one has caved in. The other one leads on into the dark.
+    b.quad([(LEFT, TUNNEL_END, -0.6), (far_r, TUNNEL_END, -0.6), (far_r, TUNNEL_END, bore_h), (LEFT, TUNNEL_END, bore_h)], "dark_concrete")
+    for y in range(29, 42, 3):
+        for x in (bore_l + 0.05, bore_r - 0.05):
+            b.span((x - 0.05, y - 0.15, -0.6), (x + 0.05, y + 0.15, bore_h), "concrete", bevel=0.015)
+        b.span((bore_l, y - 0.15, bore_h - 0.1), (bore_r, y + 0.15, bore_h), "concrete", bevel=0.015)
 
     # Pillars.
     for x, y in PILLARS:
@@ -283,6 +303,49 @@ def build_hall(b):
         b.box((x, y, 0.13), (0.76, 0.76, 0.26), "dark_concrete", bevel=0.02)
         b.box((x, y, 2.68), (0.72, 0.72, 0.1), "enamel", bevel=0.015)
         b.box((x, y, 4.0), (0.9, 0.9, 0.2), "concrete", bevel=0.03)
+
+
+def build_columns(b):
+    """Riveted steel columns between the two tracks, with the girder they carry."""
+    x, foot, top = COLUMN_X, -0.08, 3.72
+    for z in (3.74, 3.98):
+        b.span((x - 0.13, BACK, z - 0.012), (x + 0.13, END, z + 0.012), "rust", bevel=0.003)
+    b.span((x - 0.012, BACK, 3.74), (x + 0.012, END, 3.98), "rust")
+    for y in COLUMN_YS:
+        b.box((x, y, (foot - 0.7) / 2), (0.52, 0.62, abs(foot) + 0.54), "dark_concrete", bevel=0.03)
+        b.box((x, y, foot + 0.012), (0.4, 0.46, 0.024), "rust", bevel=0.004)
+        middle, tall = (foot + top) / 2, top - foot
+        for side in (-1, 1):
+            b.box((x, y + side * 0.13, middle), (0.24, 0.018, tall), "enamel", bevel=0.004)
+            b.box((x, y + side * 0.146, 1.05), (0.245, 0.014, 0.34), "yellow", bevel=0.003)
+            # Brackets that spread out under the girder.
+            for z, reach in ((3.62, 0.3), (3.5, 0.22), (3.36, 0.12)):
+                b.box((x, y + side * (0.139 + reach / 2), z), (0.016, reach, 0.14), "rust")
+            for z in np.arange(0.12, 3.3, 0.32):
+                for dx in (-0.08, 0.08):
+                    b.tube((x + dx, y + side * 0.138, z), (x + dx, y + side * 0.151, z), 0.014, "enamel", segments=6)
+        b.box((x, y, middle), (0.014, 0.25, tall), "enamel")
+        for side in (-1, 1):
+            b.box((x + side * 0.15, y, 3.2), (0.06, 0.5, 0.12), "steel", bevel=0.008)
+            b.tube((x + side * 0.2, y - 0.2, 3.17), (x + side * 0.2, y + 0.2, 3.17), 0.022, "tube_steady" if y in COLUMN_LAMPS else "tube_dead", segments=8)
+
+
+def build_tracks(b):
+    """Rails and sleepers, just above the water. They borrow its light."""
+    before = rng.getstate()  # so that everything built after this keeps its places
+    for middle in (TRACK, WRECK_TRACK):
+        y = BACK + 0.3
+        while y < TUNNEL_END:
+            low = rng.random() < 0.22
+            b.box((middle + rng.uniform(-0.03, 0.03), y, WATER - (0.085 if low else 0.052)), (2.5, 0.25, 0.15), "wood", rot=(0, rng.uniform(-0.008, 0.008), rng.uniform(-0.012, 0.012)), bevel=0.012)
+            for side in (-1, 1):
+                b.box((middle + side * 0.7525, y, WATER + 0.028), (0.3, 0.16, 0.014), "rust", bevel=0.003)
+            y += 0.68
+        for side in (-1, 1):
+            x = middle + side * 0.7525
+            b.box((x, (BACK + TUNNEL_END) / 2, WATER + 0.05), (0.022, TUNNEL_END - BACK, 0.09), "rust")
+            b.box((x, (BACK + TUNNEL_END) / 2, WATER + 0.105), (0.07, TUNNEL_END - BACK, 0.036), "steel", bevel=0.008)
+    rng.setstate(before)
 
 
 def build_stairs(b):
@@ -409,7 +472,7 @@ def build_services(b):
 
 def build_train(b, glass):
     """The derailed carriage. Built along its own y axis, then tilted into place."""
-    place = Matrix.LocRotScale(Vector((-6.98, 5.2, 0.02)), Euler((0, math.radians(4), math.radians(-1.6))), None)
+    place = Matrix.LocRotScale(Vector((WRECK_TRACK - 0.03, 5.2, 0.02)), Euler((0, math.radians(4), math.radians(-1.6))), None)
     half, length, t = 1.35, 16.0, 0.06
 
     def part(low, high, mat, bevel=0.0):
@@ -720,10 +783,10 @@ def unwrap(obj):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def borrow_floor_light(debris, hall):
-    """Points each litter vertex at the light map spot of the floor beneath it."""
+def borrow_light(debris, hall, below="floor"):
+    """Points each vertex at the light map spot of the floor or the water beneath it."""
     layer = hall.data.uv_layers["Light"].data
-    floor = next(p for p in hall.data.polygons if hall.material_slots[p.material_index].name == "floor")
+    floor = next(p for p in hall.data.polygons if hall.material_slots[p.material_index].name == below)
     corners = [(hall.data.vertices[hall.data.loops[i].vertex_index].co, Vector(layer[i].uv)) for i in floor.loop_indices]
     origin, u0 = corners[0]
     _, u1 = corners[1]
@@ -733,6 +796,7 @@ def borrow_floor_light(debris, hall):
     for loop in debris.data.loops:
         co = debris.data.vertices[loop.vertex_index].co
         s, t = (co.x - origin.x) / width, (co.y - origin.y) / depth
+        s, t = min(1, max(0, s)), min(1, max(0, t))
         target[loop.index].uv = u0 + (u1 - u0) * s + (u3 - u0) * t
 
 
@@ -757,9 +821,12 @@ def add_lights(train_place):
     area("steady", (*BEHIND_PLAYER, LAMP_Z), (0.16, 1.2), 55)
     for y in TRACK_WALL_LAMPS:
         area("steady", (LEFT + 0.16, y, 3.28), (0.1, 1.2), 70, (0, math.radians(-68), 0))
+    for y in COLUMN_LAMPS:
+        area("steady", (COLUMN_X + 0.24, y, 3.13), (0.07, 0.42), 48, (0, math.radians(-38), 0))
+        area("steady", (COLUMN_X - 0.24, y, 3.13), (0.07, 0.42), 40, (0, math.radians(42), 0))
     for y in (2.8, 8.0, 13.2):
         spot = train_place @ Vector((0, y, 2.34))
-        area("train", spot, (0.18, 3.6), 45, (0, math.radians(4), 0))
+        area("train", spot, (0.18, 3.6), 70, (0, math.radians(4), 0))
     area("red", (0, 30.9, 3.0), (0.4, 0.12), 60)
     area("red", (0, 30.75, 3.09), (0.4, 0.08), 45, (math.radians(-90), 0, 0))
     area("red", (0, 31.05, 3.09), (0.4, 0.08), 45, (math.radians(90), 0, 0))
@@ -841,6 +908,7 @@ def export(objects, train_place):
 
     info = {
         "pillars": [{"x": x, "distance": y} for x, y in PILLARS],
+        "tracks": {"free": TRACK, "wreck": WRECK_TRACK},
         "lamps": [{"position": game((x, y, LAMP_Z)), "state": s} for x, y, s in FIXTURES if s != "dead"],
         "train": [game(train_place @ Vector((0, y, 2.2))) for y in (2.8, 8.0, 13.2)],
         "red": game((0, 30.9, 3.05)),
@@ -860,13 +928,15 @@ def main():
     build_hall(hall)
     build_stairs(hall)
     build_services(hall)
+    build_columns(hall)
 
-    things, glass, litter = Builder(), Builder(), Builder()
+    things, glass, litter, tracks = Builder(), Builder(), Builder(), Builder()
     train_place = build_train(things, glass)
     build_barricade(things)
     build_furniture(things)
     build_posts(things)
     build_debris(litter)
+    build_tracks(tracks)
 
     hall_obj = hall.build("hall")
     things_obj = things.build("things")
@@ -874,14 +944,16 @@ def main():
     bpy.ops.object.join()
     glass_obj = glass.build("glass")
     litter_obj = litter.build("litter")
+    tracks_obj = tracks.build("tracks")
 
     unwrap(hall_obj)
     unwrap(things_obj)
-    borrow_floor_light(litter_obj, hall_obj)
+    borrow_light(litter_obj, hall_obj)
+    borrow_light(tracks_obj, hall_obj, "water")
     groups = add_lights(train_place)
     glass_obj.hide_render = True
-    # Litter is lit by the floor under it, so it must not leave its own shadow there.
-    litter_obj.hide_render = True
+    # These are lit by what is under them, so they must not leave their own shadow there.
+    litter_obj.hide_render = tracks_obj.hide_render = True
 
     # Look check: a quick picture of the baked scene from the player's position.
     camera = bpy.data.objects.new("Player", bpy.data.cameras.new("Player"))
@@ -904,7 +976,7 @@ def main():
         scene.render.filepath = str(RAW / "preview.png")
         bpy.ops.render.render(write_still=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(RAW / "station.blend"))
-    export([hall_obj, things_obj, litter_obj, glass_obj], train_place)
+    export([hall_obj, things_obj, litter_obj, tracks_obj, glass_obj], train_place)
 
 
 if __name__ == "__main__":

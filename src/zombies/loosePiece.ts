@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { PILLARS, PLATFORM } from '../config/tuning';
+import { PILLARS, PLATFORM, TRACK } from '../config/tuning';
 import { Ragdoll, type Ball, type Fall, type Limb } from './ragdoll';
 import type { TornPiece } from './zombieModel';
 
@@ -114,7 +114,7 @@ export class LoosePiece {
     const fast = spin.length();
     if (fast > 1e-4) this.turn.premultiply(lean.setFromAxisAngle(axis.copy(spin).divideScalar(fast), fast * STEP)).normalize();
     // On the platform, or down between the rails.
-    const floor = (at.x < PLATFORM.left ? -0.5 : 0) + radius;
+    const floor = (at.x < PLATFORM.left ? TRACK.stones : 0) + radius;
     if (at.y < floor && speed.y < 0) {
       at.y = floor;
       const hard = -speed.y;

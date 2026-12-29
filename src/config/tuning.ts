@@ -154,8 +154,8 @@ export const THROWN = {
 export const SLOW = {
   /** Shot this close to the barricade, in metres. `rest` keeps a crowd at the barricade from slowing everything down for good. */
   close: { within: 2, slowest: 0.3, lasts: 0.5, rest: 3 },
-  /** The end of a master. Nothing can hurt you for `safe` seconds. */
-  master: { slowest: 0.3, lasts: 3, safe: 3.8 },
+  /** The end of a tall master. What comes after it is slowed down by the train itself: see EXPRESS. Until then nothing can hurt you, and for `safe` seconds more. */
+  master: { slowest: 0.42, lasts: 0.6, safe: 1.2 },
   /** The Hive takes longer: it swells, bursts, and everything it was made of has to come down again. */
   hive: { slowest: 0.24, lasts: 4.6, safe: 5.4 },
   /** Time to get back to normal, at the end. */
@@ -338,6 +338,8 @@ export const BREACH = {
   rears: 2.4,
   /** Each head it loses then holds it up for this long. */
   flinch: 0.9,
+  /** While your gun is being reloaded, it only rears up at this share of its speed. */
+  waits: 0.35,
   /** Then it bursts through the barricade and comes down on top of you, with its middle so far behind the barricade. */
   leap: 0.8,
   lands: 1.42,
@@ -392,6 +394,49 @@ export const SCORE = {
 
 /** The platform zombies can walk on, from its edge by the track to the right wall. */
 export const PLATFORM = { left: -4.75, right: 5.3 } as const;
+
+/** The two tracks left of it: the middle of the one that is free and of the one where the wreck stands. Must match tools/station.py. */
+export const TRACK = {
+  free: -6.95,
+  wreck: -11.05,
+  /** Heights of the water, of the stones the rails lie on, and of the ditch along the platform. */
+  water: -0.42,
+  stones: -0.47,
+  ditch: -1.25,
+  /** Where the stones end and the ditch begins. */
+  edge: -5.72,
+} as const;
+
+/** Height of the ground at a place across the station: the platform, the ditch along it, and the stones under the rails. */
+export function groundAt(x: number): number {
+  if (x >= PLATFORM.left) return 0;
+  const slope = Math.min(1, Math.max(0, (x - TRACK.edge) / 0.35));
+  return TRACK.stones + (TRACK.ditch - TRACK.stones) * slope;
+}
+
+/** The train on the free track. It comes when a tall zombie has died, and takes the body along. */
+export const EXPRESS = {
+  /** Seconds after the death until it sets out: at least so many, and so many more for each metre he is away from the track. */
+  waits: [0.5, 0.15],
+  /** From here on the platform is over, for someone who stands on it. */
+  edge: PLATFORM.left + 0.3,
+  /** Two who die within so many seconds are taken by the same train. */
+  together: 0.5,
+  /** It sets out this far behind the barricade, at this many metres per second. */
+  from: -14,
+  speed: 30,
+  /** The number of carriages, and the length of one with its coupling. */
+  carriages: 5,
+  long: 16.6,
+  /** Half the width of a carriage. */
+  half: 1.35,
+  /** This far behind its nose it strikes: the front corner of the third carriage, in the middle of the train. */
+  strikes: 33.2,
+  /** Its last lamp has gone out in the dark, this far ahead. */
+  gone: 62,
+  /** All of it is shown in slow motion. Speed of the world while the ground shakes, while the train comes and passes, and when it strikes. */
+  slow: { quake: 0.66, passes: 0.58, strikes: 0.19 },
+} as const;
 
 /** Things along the right wall that zombies walk around: how far they stick out, and from which distance to which. */
 export const WALL_CLUTTER = [{ right: 4.62, from: 4.6, to: 7.2 }, { right: 4.9, from: 19.4, to: 21.2 }] as const;

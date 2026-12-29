@@ -80,6 +80,22 @@ export function breaths(kind: ZombieKind, random: () => number): Breath[] {
   }
 }
 
+/** Someone who is locked up in the train and wants to get out: shrieks, yells, and long howls. */
+export function locked(random: () => number): Breath {
+  const any = (low: number, high: number) => between(random, low, high);
+  const sort = random();
+  if (sort < 0.4) {
+    const p = any(470, 760);
+    return { seconds: any(0.5, 1.1), pitch: [p * 0.8, p * any(1.15, 1.4), p * 0.9], mouth: [[950, 2100], [1250, 2700]], air: 0.2, rasp: any(0.4, 0.8), gain: 0.42 };
+  }
+  if (sort < 0.8) {
+    const p = any(190, 310);
+    return { seconds: any(0.45, 0.95), pitch: [p * 0.85, p * any(1.2, 1.5), p * 0.8], mouth: [[720, 1350], [900, 1650]], air: 0.22, rasp: any(0.7, 1), gain: 0.5 };
+  }
+  const p = any(110, 160);
+  return { seconds: any(1.1, 1.7), pitch: [p * 0.8, p * 1.35, p * 0.75], mouth: [[420, 980], [760, 1300]], air: 0.25, rasp: 0.8, gain: 0.55 };
+}
+
 export interface Speaker {
   readonly id: number;
   readonly kind: ZombieKind;

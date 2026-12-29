@@ -1,3 +1,5 @@
+import { TRACK } from '../config/tuning';
+
 /** Where zombies come from, besides the tunnel. Used by the rules for their place and by the graphics for their pose. */
 export type Entrance = 'train' | 'stairs' | 'water';
 
@@ -19,12 +21,18 @@ interface Route {
 const mark = (at: number, x: number, distance: number, height = 0): Mark => ({ at, x, distance, height });
 
 export const ROUTES: Record<Entrance, Route> = {
-  /** Gets up from the floor of the lit carriage, below its windows, and steps out through the half-open doors. */
-  train: { shownFrom: 1.9, marks: [mark(0, -6.95, 14.7), mark(2.5, -6.95, 14.65), mark(3.8, -6.55, 13.5), mark(5.1, -5.35, 13.15, -0.03), mark(6.2, -4.25, 12.85)] },
+  /** Gets up from the floor of the lit carriage, steps out through its half-open doors, wades across the free track and climbs onto the platform. */
+  train: {
+    shownFrom: 1.9,
+    marks: [
+      mark(0, -10.75, 13.95), mark(1.55, -10.72, 13.9), mark(2.4, -9.72, 13.25), mark(2.86, -9.1, 13.18, TRACK.stones),
+      mark(4.65, -5.85, 13.02, TRACK.stones), mark(4.95, -5.45, 13, -0.4), mark(5.6, -4.75, 12.92), mark(6.2, -4.25, 12.85),
+    ],
+  },
   /** Comes over the rubble of the collapsed stairs and drops to the platform. */
   stairs: { shownFrom: 0.9, marks: [mark(0, 7.4, 14.5, 1.05), mark(1.2, 6.15, 14.3, 0.95), mark(1.75, 4.95, 14.05), mark(2.9, 4.7, 13.9)] },
-  /** Surfaces between the rails and climbs onto the platform. */
-  water: { shownFrom: 1.3, marks: [mark(0, -5.75, 25.9, -2.3), mark(1.7, -5.6, 25.9, -1.3), mark(2.5, -5.32, 25.9, -1.3), mark(3.3, -5.22, 25.9, -0.62), mark(4.3, -4.62, 25.85, 0), mark(5.7, -4.15, 25.6)] },
+  /** Surfaces beside the rails and climbs onto the platform. */
+  water: { shownFrom: 1.3, marks: [mark(0, -5.45, 25.9, -2.3), mark(1.7, -5.4, 25.9, -1.3), mark(2.5, -5.3, 25.9, -1.3), mark(3.3, -5.22, 25.9, -0.62), mark(4.3, -4.62, 25.85, 0), mark(5.7, -4.15, 25.6)] },
 };
 
 export const lastsFor = (way: Entrance): number => ROUTES[way].marks.at(-1)!.at;

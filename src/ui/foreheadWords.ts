@@ -32,6 +32,8 @@ export class ForeheadWords {
   private family = '';
   private spacing = 0;
   private textSize = 1;
+  /** The letters you type wait for the gun. */
+  held = false;
   /** Parts of the display that no word may hide behind. */
   panels: readonly Panel[] = [];
 
@@ -83,6 +85,7 @@ export class ForeheadWords {
       box.y += shift;
       this.placed.set(label, { box, size, tilt: word.tilt, word: word.word });
       label.classList.toggle('locked', word.locked);
+      label.classList.toggle('held', word.locked && this.held);
       label.style.fontSize = `${size}px`;
       label.style.zIndex = word.locked ? '1000' : `${Math.round(500 - word.distance * 10)}`;
       label.style.transform = `translate(${box.x.toFixed(1)}px, ${box.y.toFixed(1)}px) translate(-50%, -50%) rotate(${word.tilt.toFixed(3)}rad)`;

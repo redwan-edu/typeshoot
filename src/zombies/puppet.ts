@@ -13,7 +13,7 @@ import { ERUPTS } from './deaths';
 import { Hive } from './hive';
 import { Lamp } from './lamp';
 import { LoosePiece, type Lands } from './loosePiece';
-import { Ragdoll, type Ball, type Fall, type PartName } from './ragdoll';
+import { Ragdoll, type Ball, type Fall, type PartName, type Passing } from './ragdoll';
 import { lean, type Motion } from './motion';
 import type { Moves } from './moves';
 import type { Rig } from './rig';
@@ -230,7 +230,7 @@ export class Puppet {
   }
 
   /** Falls and lies. `sunk` is how far it has gone into the floor, in metres. Returns false when nothing moves any more. */
-  lie(dt: number, others: readonly Ball[], sunk: number): boolean {
+  lie(dt: number, others: readonly Ball[], sunk: number, train: Passing | null = null): boolean {
     const { ragdoll, rig, group, body, motion } = this;
     this.deadFor += dt;
     if (this.ending && this.deadFor < this.ending.stands) {
@@ -244,9 +244,9 @@ export class Puppet {
     const glow = Math.max(0, 1 - this.deadFor / 1.3);
     // Whatever shone in it flickers and goes out.
     body.look.uGlow.value = glow * (Math.sin(this.deadFor * 47) + Math.sin(this.deadFor * 31) > -0.6 ? 1 : 0.15);
-    if (ragdoll?.still && sunk === 0) return false;
+    if (ragdoll?.still && sunk === 0 && train === null) return false;
     if (ragdoll) {
-      ragdoll.update(dt, others);
+      ragdoll.update(dt, others, train);
       const { at, height } = ragdoll.middle;
       group.position.set(at.x, at.y - height * this.size, at.z);
       group.updateMatrix();

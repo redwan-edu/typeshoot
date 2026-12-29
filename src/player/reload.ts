@@ -1,4 +1,4 @@
-import type { WeaponKind } from '../config/weapons';
+import { WEAPONS, type WeaponKind } from '../config/weapons';
 import { smooth } from './motion';
 
 /** Right, up and back, in metres or radians. */
@@ -47,11 +47,13 @@ export interface ReloadScript {
   readonly marks: readonly (readonly [time: number, mark: Mark])[];
   /** From here on your eye may go back to the sight. */
   readonly ready: number;
+  /** The gun can shoot again. In the game all of it runs faster, until it takes as long as WEAPONS says. */
+  readonly ends: number;
 }
 
 const HOME = { at: [0, 0, 0], turn: [0, 0, 0] } as const;
 
-/** What you see during a reload, in seconds from the last shot. Each ends a little before the gun can shoot again. */
+/** What you see during a reload, in seconds of its own. Each ends a little before the gun can shoot again. */
 export const RELOADS: Record<WeaponKind, ReloadScript> = {
   // The heavy rifle drops from your eye and leans over. A box magazine out, a new one in, then the bolt.
   sniper: {
@@ -83,7 +85,7 @@ export const RELOADS: Record<WeaponKind, ReloadScript> = {
     lift: [[1.95, 0], [2.03, 1], [2.36, 1], [2.43, 0]],
     pull: [[2.04, 0], [2.17, 0.056], [2.22, 0.056], [2.34, 0]],
     marks: [[0.53, 'release'], [0.6, 'out'], [1.59, 'in'], [2.17, 'back'], [2.34, 'forward']],
-    ready: 2.5,
+    ready: 2.5, ends: 2.9,
   },
   // A switch throws the cell out and opens the lid over the glowing vents. A new cell, green light, and one tap wakes it up.
   blaster: {
@@ -118,7 +120,7 @@ export const RELOADS: Record<WeaponKind, ReloadScript> = {
     lenses: [[1.92, 0], [2.1, 1], [2.28, -0.6], [2.48, 0]],
     charge: [[1.92, 0], [2.02, 0.12], [2.5, 1]],
     marks: [[0.39, 'release'], [0.42, 'out'], [1.41, 'in'], [1.9, 'reset']],
-    ready: 2.3,
+    ready: 2.3, ends: 2.7,
   },
   // Tilted sideways, the magazine drops by itself. A new one goes straight up into the grip, and you are ready again.
   pistol: {
@@ -141,7 +143,7 @@ export const RELOADS: Record<WeaponKind, ReloadScript> = {
     drops: 0.14, flies: [0, 0, 0], spins: [1, 0.6, 1.6], fresh: 0.24,
     thumb: [[0.03, 0], [0.09, 0.45], [0.13, -0.12], [0.18, -0.12], [0.28, 0]],
     marks: [[0.13, 'release'], [0.15, 'out'], [0.64, 'in']],
-    ready: 0.85,
+    ready: 0.85, ends: 1.3,
   },
 };
 
@@ -161,7 +163,7 @@ type Vec = [number, number, number];
 
 /** Follows a script in time with the magazine in your gun. */
 export class Reload {
-  /** Seconds since it began, or null while the gun can shoot. */
+  /** Where in the script it is, or null while the gun can shoot. */
   time: number | null = null;
   readonly at: Vec = [0, 0, 0];
   readonly turn: Vec = [0, 0, 0];
@@ -169,8 +171,9 @@ export class Reload {
   readonly hand: { from: Station; to: Station; share: number; arc: Three } = { from: 'hold', to: 'hold', share: 1, arc: [0, 0, 0] };
   script: ReloadScript = RELOADS.sniper;
 
-  /** Goes to this moment and returns what has happened since the last one. */
-  update(kind: WeaponKind, time: number | null): Mark[] {
+  /** Goes to so many seconds after the reload began, and returns what has happened since the last time. */
+  update(kind: WeaponKind, seconds: number | null): Mark[] {
+    const time = seconds === null ? null : (seconds / WEAPONS[kind].reload) * RELOADS[kind].ends;
     // A new reload starts from the beginning.
     const before = this.time === null || time === null || time < this.time || this.script !== RELOADS[kind] ? -1 : this.time;
     this.script = RELOADS[kind];

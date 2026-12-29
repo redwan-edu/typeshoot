@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { PILLARS, PLATFORM } from '../config/tuning';
+import { EXPRESS, PILLARS, PLATFORM, TRACK, groundAt } from '../config/tuning';
 import { aim } from './motion';
 import type { Rig } from './rig';
+import { Stagger } from './stagger';
 
 /** A ball in the station that a falling body can land on: part of another body. */
 export interface Ball {
@@ -26,8 +27,16 @@ export interface Fall {
   readonly grip?: number;
   /** Its feet are already off the floor, however long its legs hold. */
   readonly trips?: boolean;
-  /** It may leave the platform and come down on the tracks. */
+  /** The shaking ground throws it off the platform, against the train: see Stagger. */
   readonly leaves?: boolean;
+}
+
+/** The train on the free track, for a body that it can reach. */
+export interface Passing {
+  /** Where its front is along the track, in the station's coordinates. Null while it hasn't set out. */
+  readonly nose: number | null;
+  /** Seconds until its middle gets to where the body is. */
+  readonly eta: number;
 }
 
 /** A part of a body that falls by itself: an arm, or one of The Hive's bodies. */
@@ -42,7 +51,7 @@ type Side = 'l' | 'r';
 type Joint = 'shoulder' | 'elbow' | 'wrist' | 'hip' | 'knee' | 'ankle' | 'toes';
 export type PartName = 'hips' | 'belly' | 'chest' | 'neck' | 'skull' | 'face' | 'tail' | 'tip' | `${Joint}_${Side}`;
 
-interface Part {
+export interface Part {
   readonly name: PartName;
   readonly bone: number;
   /** Where it is on the resting body. */
@@ -81,6 +90,8 @@ const PARTS: readonly (readonly [PartName, bone: string, dx: number, dy: number,
 ];
 
 const STEP = 1 / 120;
+/** What a body keeps of its speed from step to step, while it is shaken. */
+const HANGING = Math.exp(-STEP * 0.8);
 const TURNS = 7;
 /** Extra balls between two parts, so nothing falls through an arm or a leg. */
 const BETWEEN: readonly (readonly [PartName, PartName])[] = [['hip_l', 'knee_l'], ['hip_r', 'knee_r'], ['knee_l', 'ankle_l'], ['knee_r', 'ankle_r'], ['shoulder_l', 'elbow_l'], ['shoulder_r', 'elbow_r'], ['hips', 'belly'], ['tail', 'hips']];
@@ -91,25 +102,44 @@ const BARRICADE = { z: -0.16, back: 0.45, height: 1.02 } as const;
 interface Room {
   readonly left: number;
   readonly right: number;
+  /** It can fall off the platform here. */
+  readonly edge?: true;
   floor(x: number): number;
 }
 
 /** How well a body usually grips the wet floor. */
 const GRIP = 0.85;
 /** Height of the water between the rails. */
-export const WATER = -0.42;
+export const WATER = TRACK.water;
+/** What pulls at someone who hangs on the train, in metres per second squared. */
+const WIND = 55;
+/** The parts of it that are stuck on its front, and where, seen from its chest. */
+const HOOKED: readonly (readonly [PartName, number, number, number])[] = [['chest', 0, 0, 0], ['belly', -0.06, -0.2, 0.02]];
+/** The side of the train that passes the platform, and how high its floor and its roof are. */
+export const SIDE = TRACK.free + EXPRESS.half;
+const ROOF = 2.95;
+/** Seconds the side of the train takes to tear a body along at its own speed. */
+const TEARS = 0.1;
+/** How high the chest of someone hangs on it. */
+const HANGS = 1.28;
+/** The tunnel of the free track: from where on, and its right wall. */
+const BORE = { from: -27, right: -5.27 } as const;
 /** How far bodies move out of each other at once, in metres. */
 const SEPARATES = 0.006;
 const flat = () => 0;
+/** How far left a body gets on the free track, and where the floor of the wreck ends. */
+const TRACK_ENDS = TRACK.free - EXPRESS.half - 0.4;
+const WRECK_ENDS = TRACK.wreck + EXPRESS.half + 0.05;
 /** `height` is that of the floor it stood on. */
 function roomFor(x: number, height: number, leaves = false): Room {
-  if (leaves) return { left: -7, right: PLATFORM.right, floor: (at) => (at < PLATFORM.left ? -1.25 : 0) };
-  // Between the rails, under water.
-  if (height < -0.3) return { left: -7, right: PLATFORM.left, floor: () => -1.25 };
+  if (leaves) return { left: TRACK_ENDS, right: PLATFORM.right, edge: true, floor: groundAt };
+  // Beside the platform: in the ditch, or on the stones.
+  if (height < -0.3) return { left: TRACK_ENDS, right: PLATFORM.left, floor: groundAt };
   // On the rubble of the stairs, which slopes down to the platform.
   if (x > PLATFORM.right - 0.2) return { left: PLATFORM.left, right: 7.4, floor: (at) => 0.95 * Math.min(1, Math.max(0, (at - 4.95) / 1.2)) };
-  // In the train.
-  if (x < PLATFORM.left) return { left: -7.6, right: PLATFORM.right, floor: flat };
+  // In the wreck, or on the way up to the platform.
+  if (x < WRECK_ENDS) return { left: TRACK.wreck - EXPRESS.half + 0.1, right: PLATFORM.right, floor: (at) => (at < WRECK_ENDS ? 0 : groundAt(at)) };
+  if (x < PLATFORM.left) return { left: TRACK_ENDS, right: PLATFORM.right, edge: true, floor: groundAt };
   return { left: PLATFORM.left, right: PLATFORM.right, floor: flat };
 }
 
@@ -206,12 +236,117 @@ export class Ragdoll {
     for (const { at, last } of this.parts) last.copy(at).addScaledVector(speed, -STEP * (0.82 + 0.3 * this.random()));
   }
 
-  update(dt: number, others: readonly Ball[]): void {
-    if (this.still) return;
+  /** Set while the shaking ground drives it towards the track. */
+  stagger: Stagger | null = null;
+
+  /** What lies in the way of the `train` is carried along on its front. Someone tall is struck by its side instead. */
+  update(dt: number, others: readonly Ball[], train: Passing | null = null): void {
+    if (train && this.fall.leaves && !this.stagger && !this.caught) {
+      this.wake();
+      this.stagger = new Stagger(this.named, this.facing, STEP, this.random);
+    }
+    if (this.still && (train?.nose ?? null) === null) return;
     // A slow computer drops time instead of falling behind.
     this.left = Math.min(this.left + dt, 0.05);
-    for (; this.left >= STEP; this.left -= STEP) this.step(others);
+    for (; this.left >= STEP; this.left -= STEP) {
+      const ago = this.left - STEP;
+      this.front = train === null || train.nose === null ? null : train.nose + EXPRESS.speed * ago;
+      this.eta = train === null ? 0 : train.eta + ago;
+      this.step(others);
+    }
     this.fill();
+  }
+
+  /** The front of the train at this moment, and seconds until its middle is here. */
+  private front: number | null = null;
+  private eta = 0;
+  /** It hangs on the front of the train, with its chest at this place. */
+  carried: { readonly x: number; readonly y: number } | null = null;
+  /** The side of the train has caught it: how long ago, and how far behind the front that was. */
+  caught: { time: number; behind: number; readonly low: number; readonly out: readonly [chest: number, hips: number] } | null = null;
+
+  /** Someone who is thrown against the passing train. The first touch tears him along. */
+  private meetSide(front: number): void {
+    const end = front + EXPRESS.carriages * EXPRESS.long - 0.6;
+    for (const { at, last, radius } of this.parts) {
+      if (at.x > SIDE + radius || at.y > ROOF || at.z < front || at.z > end) continue;
+      if (!this.caught && this.eta < 0.05) this.catch(front);
+      // Nobody gets into it.
+      last.x = Math.min(last.x, SIDE + radius) + 0.012 * this.random();
+      at.x = SIDE + radius;
+    }
+    // Whoever is late is caught all the same: the wind beside a train pulls everything in.
+    if (!this.caught && this.eta < -0.05) this.catch(front);
+  }
+
+  private catch(front: number): void {
+    const chest = this.named.get('chest') ?? this.anchor;
+    const out = (at: THREE.Vector3) => Math.max(0, at.x - SIDE - 0.15);
+    this.caught = { time: 0, behind: chest.at.z - front, low: chest.at.y, out: [out(chest.at), out(this.anchor.at)] };
+    this.stagger = null;
+    this.wake();
+    // The blow comes from the right and from below, and turns him over.
+    for (const { at, last } of this.parts) {
+      last.x -= STEP * (0.6 + 1.6 * this.random());
+      last.y -= STEP * (0.4 + 1.9 * this.random());
+      last.z += STEP * 9 * (0.5 + Math.min(1, at.y / 2));
+    }
+  }
+
+  /** Torn along: its chest sticks to the side of the train, and the wind pulls at the rest. */
+  private tear(front: number): void {
+    const { caught } = this;
+    if (!caught) return;
+    const { half, speed } = EXPRESS;
+    // Until it is as fast as the train, that slides on underneath it.
+    const share = Math.min(1, caught.time / TEARS);
+    const slides = share < 1 ? speed * STEP * (1 - share) : 0;
+    caught.behind += slides / TURNS;
+    const high = caught.low + (HANGS - caught.low) * Math.min(1, caught.time / 0.35) + 0.07 * Math.sin(caught.time * 31);
+    const chest = this.named.get('chest') ?? this.anchor;
+    const z = front + caught.behind;
+    // His shoulders are torn away first, and his legs swing after them.
+    for (const [i, part, dy, dz, firm] of [[0, chest, 0, 0, 0.5], [1, this.named.get('hips'), -0.3, 0.32, 0.04 + 0.08 * Math.min(1, caught.time / 0.2)]] as const) {
+      if (!part) continue;
+      const bounce = 0.05 + 0.09 * Math.abs(Math.sin(caught.time * 23 + dz * 4)) * Math.exp(-caught.time * 2.5) + caught.out[i] * Math.max(0, 1 - caught.time / (0.1 + 0.16 * i));
+      part.at.lerp(moved.set(TRACK.free + half + part.radius + bounce, high + dy, z + dz), firm);
+    }
+  }
+
+  /** The train runs into it. From then on it hangs on the corner of the front, with the wind pulling at its arms and legs. */
+  private ram(front: number): void {
+    const { half, speed } = EXPRESS;
+    const side = TRACK.free + half;
+    const along = -speed * STEP;
+    for (const part of this.parts) {
+      const { at, last, radius } = part;
+      const deep = at.z - (front - radius);
+      if (deep <= 0 || at.x > side + radius || at.x < TRACK.free - half - radius || at.y > 3) continue;
+      if (!this.carried) {
+        this.carried = { x: side - 0.1 - 0.5 * this.random(), y: 0.85 + 0.35 * this.random() };
+        this.wake();
+        for (const other of this.parts) {
+          other.last.copy(other.at).z -= along * (0.9 + 0.1 * this.random());
+          other.last.y -= STEP * 2.5 * this.random();
+          other.last.x -= STEP * 2 * this.random();
+        }
+      }
+      if (deep < 0.7) {
+        at.z -= deep;
+        last.z = at.z - along;
+      } else {
+        // It has slipped round the corner and is dragged along the side.
+        at.x = side + radius;
+        last.z += (at.z - along - last.z) * 0.12;
+      }
+    }
+    if (!this.carried) return;
+    for (const [name, x, y, z] of HOOKED) {
+      const part = this.named.get(name);
+      if (!part) continue;
+      part.at.lerp(moved.set(this.carried.x + x, this.carried.y + y, front - part.radius + z), 0.2);
+      part.last.z = part.at.z - along;
+    }
   }
 
   private step(others: readonly Ball[]): void {
@@ -238,10 +373,24 @@ export class Ragdoll {
       if (foot) foot.at.y -= stands * STEP * STEP;
     }
     // Nothing dead jumps up again.
-    const rises = Math.min(fall.rises ?? 4, time < 0.6 ? 4 : 1.3) * STEP;
+    const rises = Math.min(fall.rises ?? 4, time < 0.6 || this.stagger ? 4 : 1.3) * STEP;
+    this.stagger?.update(this.eta);
+    if (this.caught) this.caught.time += STEP;
     for (const { at, last } of parts) {
-      moved.subVectors(at, last).multiplyScalar(at.y < WATER ? keep * 0.94 : keep);
-      if (moved.y > rises) moved.y = rises;
+      moved.subVectors(at, last);
+      if (this.caught) {
+        // It is as fast as the train within a moment, and then hangs in a storm. The air beside the train pulls it in.
+        moved.z += (-EXPRESS.speed * STEP - moved.z) * 0.13 * Math.min(1, this.caught.time / 0.03);
+        moved.z += WIND * STEP * STEP * (1 + 0.6 * Math.sin(time * 23 + at.y * 9));
+        moved.x += (-18 + 34 * Math.sin(time * 37 + at.z * 5)) * STEP * STEP;
+        moved.y += 12 * Math.sin(time * 29 + at.z * 3) * STEP * STEP;
+      } else if (this.carried) {
+        // The air stands still, so it is a storm for whoever hangs on the train.
+        moved.z += WIND * STEP * STEP * (1 + 0.6 * Math.sin(time * 23 + at.y * 9));
+      } else {
+        moved.multiplyScalar(this.stagger ? HANGING : at.y < WATER ? keep * 0.94 : keep);
+        if (moved.y > rises) moved.y = rises;
+      }
       last.copy(at);
       at.add(moved);
       at.y -= 9.8 * STEP * STEP;
@@ -269,10 +418,17 @@ export class Ragdoll {
       }
       this.bendKnees();
       this.collide(turn >= TURNS - 2 ? others : NONE);
+      if (this.front !== null) {
+        if (!fall.leaves) this.ram(this.front);
+        else {
+          this.meetSide(this.front);
+          this.tear(this.front);
+        }
+      }
     }
     for (const { at, last } of parts) fastest = Math.max(fastest, at.distanceToSquared(last));
     this.calmFor = Math.sqrt(fastest) / STEP < 0.06 && this.twitches === 0 ? this.calmFor + STEP : 0;
-    if (this.calmFor > 0.4 || time > this.until) this.still = true;
+    if (!this.stagger && !this.caught && (this.calmFor > 0.4 || time > this.until)) this.still = true;
   }
 
   private push(name: PartName, x: number, y: number, z: number): void {
@@ -286,14 +442,14 @@ export class Ragdoll {
 
   private collide(others: readonly Ball[]): void {
     const { room } = this;
-    const { grip = GRIP, leaves } = this.fall;
+    const { grip = GRIP } = this.fall;
     for (const { at, last, radius } of this.parts) {
       // Someone on the way to the tracks slides down the edge of the platform.
-      if (leaves && at.y < -0.12 && at.x > PLATFORM.left - radius && at.x < PLATFORM.left + 0.4) at.x = PLATFORM.left - radius;
+      if (room.edge && at.y < -0.12 && at.x > PLATFORM.left - radius && at.x < PLATFORM.left + 0.4) at.x = PLATFORM.left - radius;
       const low = room.floor(at.x) + radius;
       if (at.y < low) {
         // The harder it presses on the floor, the less it slides.
-        const slid = Math.hypot(at.x - last.x, at.z - last.z);
+        const slid = this.carried || this.caught ? 0 : Math.hypot(at.x - last.x, at.z - last.z);
         const held = slid < 1e-7 ? 0 : Math.min(1, ((low - at.y) * grip) / slid);
         at.y = low;
         at.x += (last.x - at.x) * held;
@@ -310,6 +466,7 @@ export class Ragdoll {
           at.z -= 5 * STEP * STEP;
         }
       }
+      if (this.carried || this.caught) at.x = Math.min(at.z < BORE.from ? Math.max(SIDE + radius, BORE.right - radius) : at.y < 0.1 || this.carried ? PLATFORM.left - (this.caught ? radius : 0) : Infinity, at.x);
       at.x = Math.min(room.right - radius, Math.max(room.left + radius * 0.5, at.x));
       for (const { x, distance, halfSize } of PILLARS) {
         const [dx, dz] = [at.x - x, at.z + distance];

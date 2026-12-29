@@ -113,8 +113,8 @@ const OWN: Partial<Record<ZombieKind, Style>> = {
   // The scream throws its head back and the body follows.
   screamer: ({ side }, any) => ({ legs: [any(0.5, 0.7), any(0.35, 0.5)], back: any(0.5, 0.7), arms: any(0.5, 0.8), neck: 0.02, pushes: [[0, 'face', side, 2, -7], [0, 'skull', side, 0, -6], [0.1, 'chest', side, 0, -2.6]] }),
   bloater: ({ side }, any) => ({ legs: [0.02, 0.05], back: 0.12, arms: 0.05, neck: 0.03, pushes: [[0, 'belly', 0, 3, any(-3, -1)], [0, 'chest', side * 2, 3.5, -4], [0, 'wrist_l', 5, 5, 0], [0, 'wrist_r', -5, 5, 0], [0, 'skull', side * 2, 2, -4]] }),
-  // Thrown back by its own lamp. What comes after that is up to the ghost train.
-  conductor: ({ side }) => ({ legs: [0.36, 0.5], back: 0.7, arms: 0.1, neck: 0.1, leaves: true, pushes: [[0, 'skull', side, 0, -4.5], [0, 'wrist_l', 2.5, 4, 0], [0, 'wrist_r', -2.5, 4, 0], [0.03, 'chest', side * 0.4, 0, -1.6]] }),
+  // Its head snaps back. The shaking ground does the rest: see Stagger.
+  conductor: ({ side }) => ({ legs: [0, 0], back: 0, arms: 0, neck: 0, yields: 0.3, leaves: true, pushes: [[0, 'skull', side * 1.5, 0.6, -5], [0, 'face', side, 0.6, -4], [0, 'wrist_l', 2.5, 4, 0], [0, 'wrist_r', -2.5, 4, 0], [0.03, 'chest', side * 0.4, 0, -1.8]] }),
 };
 
 /** Chooses how a zombie comes down. */

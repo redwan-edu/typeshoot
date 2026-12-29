@@ -1,9 +1,8 @@
 import { COMBO_COLOURS } from '../config/comboColours';
-import { countOf, levelOf } from '../config/levels';
 import { POWERS, STRIKES } from '../config/tuning';
 import { WEAPONS, WEAPON_KINDS, type WeaponKind } from '../config/weapons';
 import type { GameEvent, Simulation } from '../core/simulation';
-import { Hologram } from './hologram';
+import { Ammo } from './ammo';
 import { icon } from './icons';
 import { KillFeed } from './killFeed';
 import { showWord } from './letters';
@@ -17,7 +16,7 @@ const byId = (id: string) => document.getElementById(id)!;
 /**
  * The on-screen display. Everything sits at the edges, so the platform stays free: health and kills top left, you and
  * your last kills top right, weapons at the right, the radar bottom left, the ruler at the bottom, and
- * the magazine in your gun bottom right.
+ * the rounds in your gun bottom right.
  */
 export class Hud {
   private readonly root = byId('hud');
@@ -39,7 +38,7 @@ export class Hud {
   private readonly feed = new KillFeed(byId('feed'));
   private readonly radar = new Radar(byId('radar'));
   private readonly ruler = new Ruler(byId('ruler'));
-  private readonly ammo = new Hologram(byId('ammo'));
+  private readonly ammo = new Ammo(byId('ammo'));
   private weapon: WeaponKind = WEAPON_KINDS[0];
   /** How many rounds each gun has left, behind its name. Another gun is often faster than a reload. */
   private readonly rounds: HTMLElement[] = [];
@@ -105,7 +104,7 @@ export class Hud {
       setTimeout(() => this.current.classList.remove('misfire'), 120);
     } else if (event.type === 'killed') this.feed.add(event, this.weapon, sim.score.combo);
     else if (event.type === 'level') this.sign.begins(event.level);
-    else if (event.type === 'cleared') this.sign.cleared(event.level, countOf(levelOf(event.level)));
+    else if (event.type === 'cleared') this.sign.cleared(event.level);
   }
 
   update(sim: Simulation, dt: number): void {
@@ -145,7 +144,9 @@ export class Hud {
     this.showPower(sim);
     this.radar.update(sim, dt);
     this.ruler.update(sim.player.x, sim.attack);
-    this.ammo.update(sim.guns, dt);
+    this.ammo.update(sim.guns);
+    this.current.classList.toggle('held', sim.holding);
+    this.current.classList.toggle('busy', sim.holding && !sim.guns.ready);
     const { text = '', typed = 0 } = sim.target?.word ?? {};
     // Long sentences are made to fit.
     this.current.style.setProperty('--long', `${Math.max(18, text.length)}`);
