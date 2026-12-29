@@ -1,0 +1,31 @@
+{
+  "name": "typeshoot",
+  "private": true,
+  "version": "0.10.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "server": "node server/local.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server",
+    "test": "vitest run",
+    "migrate": "node server/migrate.mjs"
+  },
+  "dependencies": {
+    "@fontsource/big-shoulders-stencil": "^6.0.2",
+    "@fontsource/chakra-petch": "^6.0.1",
+    "@neondatabase/serverless": "^1.2.2",
+    "obscenity": "^0.4.6",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

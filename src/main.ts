@@ -1,0 +1,253 @@
+import './ui/style.css';
+import { hasSettings, loadSettings, rememberWarning, saveSettings, tidy, wasWarned } from './config/settings';
+import { DEATH } from './config/tuning';
+import { Simulation } from './core/simulation';
+import { StateMachine } from './core/state';
+import { takeDown } from './data/record';
+import { openStorage } from './data/storage';
+import { Sync } from './data/sync';
+import { clearBests, mergeBests, recordScore } from './score/bestScore';
+import { WEAPON_KINDS } from './config/weapons';
+import { listenToKeyboard, listenToMouse, listenToScopeButton, listenToWheel } from './typing/input';
+import { enterFullScreen, leaveFullScreen } from './ui/fullScreen';
+import { Hud } from './ui/hud';
+import { Screens } from './ui/screens';
+import { showStatus } from './ui/onlineScreens';
+import { TitleShow } from './world/titleShow';
+import { graphicsChip, guessQuality, rememberQuality, rememberedQuality } from './world/chip';
+import { View } from './world/view';
+
+/** Longest slice of time simulated at once, so a slow frame never skips through a rule. */
+const MAX_STEP = 1 / 60;
+/** Time beyond this in one frame is dropped, for example after the computer sleeps. */
+const MAX_FRAME = 0.1;
+
+const titleShow = new TitleShow();
+let sim: Simulation = titleShow;
+/** Highest score before this run. */
+let best = 0;
+/** Developer option: 0 freezes the game, 1 is normal. */
+const pace = { speed: 1 };
+let dyingFor = 0;
+const customised = hasSettings();
+const settings = loadSettings();
+const chip = graphicsChip();
+const suited = rememberedQuality(chip);
+const view = new View(document.getElementById('view') as HTMLCanvasElement, settings.quality === 'auto' ? (suited ?? guessQuality(chip)) : settings.quality, suited === null);
+view.onQuality = (quality) => rememberQuality(chip, quality);
+const hud = new Hud();
+let filled = settings.fullScreen;
+const sync = new Sync({
+  storage: await openStorage(),
+  fetch: (address, options) => fetch(address, options),
+  // The graphics quality belongs to this computer, not to you.
+  readSettings: () => ({ ...settings, quality: undefined }),
+  applySettings: (chosen) => {
+    Object.assign(settings, tidy({ ...settings, ...chosen, quality: settings.quality }));
+    // Going to full screen needs a click, so that waits for the next run.
+    filled = settings.fullScreen;
+    useSettings();
+  },
+  mergeBests,
+  clearBests,
+});
+sync.onChange = () => {
+  showStatus(sync);
+  hud.showPlayer(sync.nickname, sync.tag);
+};
+addEventListener('online', () => void sync.sync(true));
+const screens = new Screens({
+  settings, sync,
+  onContinue: proceed,
+  onSettings: (key) => {
+    if (settings.fullScreen !== filled) {
+      filled = settings.fullScreen;
+      void (filled ? enterFullScreen() : leaveFullScreen());
+    }
+    useSettings();
+    sync.settingsChanged();
+    // So you hear how loud it is now.
+    if (key === 'volume') view.sound.play((s) => s.menu(true));
+  },
+  quality: () => ({ now: view.currentQuality, lean: view.lean }),
+  sound: (what) => view.sound.play(what),
+});
+
+/** Whatever goes wrong here, the results still appear. */
+async function keepRun(): Promise<void> {
+  try {
+    const run = takeDown(sim);
+    if (run) await sync.add(run);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function useSettings(): void {
+  saveSettings(settings);
+  view.applySettings(settings);
+  sim.bodiesStay = settings.gore === 'full';
+  document.documentElement.style.setProperty('--text', `${settings.textSize}`);
+}
+document.documentElement.style.setProperty('--text', `${settings.textSize}`);
+
+const machine = new StateMachine((next, previous) => {
+  if (next === 'playing' && previous !== 'paused') {
+    sim = new Simulation(Math.random, { difficulty: settings.difficulty, ready: (kind) => view.has(kind) });
+    sim.bodiesStay = settings.gore === 'full';
+    dyingFor = 0;
+    view.reset();
+  }
+  keyboard.reset();
+  if (next === 'results') {
+    view.finishDying();
+    best = recordScore(sim.difficulty, sim.score.points);
+    void keepRun();
+  }
+  // The internet never disturbs a run.
+  sync.hold(next === 'playing' || next === 'paused' || next === 'dying');
+  // At the end nobody has touched a key yet, so the browser may still keep it silent.
+  if (next !== 'title') view.sound.wake();
+  hud.visible = next === 'playing' || next === 'paused';
+  if (next === 'playing') hud.showWeapon(view.weapon.kind, previous === 'paused' ? 1.5 : 6);
+  // While you play, the crosshair takes the place of the mouse pointer.
+  document.body.classList.toggle('aiming', next === 'playing' || next === 'dying');
+  screens.show(next, sim, best);
+});
+
+const keyboard = listenToKeyboard({
+  letter: (letter) => {
+    if (machine.current !== 'playing') return;
+    sim.typeLetter(letter);
+    handleEvents();
+  },
+  release: () => machine.current === 'playing' && sim.releaseTarget(),
+  pause: () => {
+    if (!screens.closePage()) machine.go(machine.current === 'paused' ? 'playing' : 'paused');
+  },
+  // Letters never skip your death: whoever dies is often still typing.
+  confirm: () => {
+    if (machine.current === 'dying') return void (dyingFor >= DEATH.skipAfter && machine.go('results'));
+    // On top of a menu, only the buttons that are there count.
+    if (!screens.pageOpen) proceed();
+  },
+  direction: (direction) => {
+    sim.moveDirection = machine.current === 'playing' ? direction : 0;
+  },
+  scope,
+  weapon: changeWeapon,
+  pick: (index) => {
+    const kind = WEAPON_KINDS[index];
+    if (kind && machine.current === 'playing') view.takeWeapon(kind);
+    showWeapon();
+  },
+  weaponsShown: (shown) => (hud.listing = shown),
+});
+listenToWheel(changeWeapon);
+listenToMouse((x, y) => view.aim.point(x, y));
+listenToScopeButton(scope, () => machine.current === 'playing' || machine.current === 'dying');
+
+function scope(up?: boolean): boolean {
+  return machine.current === 'playing' && view.toggleScope(up);
+}
+
+/** Tells the player what you hold now. */
+function showWeapon(): void {
+  hud.showWeapon(view.weapon.kind);
+}
+
+/** Draws the next weapon, or the one before. Returns false while you are not playing. */
+function changeWeapon(step: 1 | -1): boolean {
+  if (machine.current !== 'playing') return false;
+  view.changeWeapon(step);
+  showWeapon();
+  return true;
+}
+
+/** Start, resume or restart, whichever fits the current screen. */
+function proceed(): void {
+  view.sound.wake();
+  if (!wasWarned()) {
+    screens.warn(() => {
+      rememberWarning();
+      proceed();
+    });
+    return;
+  }
+  if (settings.fullScreen) void enterFullScreen();
+  if (machine.current !== 'playing') machine.go('playing');
+}
+
+function handleEvents(): void {
+  for (const event of sim.takeEvents()) {
+    view.handle(event);
+    hud.handle(event, sim);
+    if (event.type === 'death') machine.go('dying');
+  }
+}
+
+addEventListener('blur', () => {
+  machine.go('paused');
+  view.sound.sleep();
+});
+addEventListener('focus', () => view.sound.wakeAgain());
+// Browsers allow sound only after the first key or click.
+for (const first of ['keydown', 'pointerdown']) addEventListener(first, () => view.sound.wake(), { once: true });
+document.addEventListener('fullscreenchange', () => !document.fullscreenElement && machine.go('paused'));
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) return view.sound.wakeAgain();
+  machine.go('paused');
+  view.sound.sleep();
+});
+
+let last = performance.now();
+function frame(now: number): void {
+  // Asked for first, so that one bad frame can never freeze the game.
+  requestAnimationFrame(frame);
+  const since = Math.max(0, now - last) / 1000;
+  const dt = Math.min(since, MAX_FRAME) * pace.speed;
+  last = now;
+  const running = machine.current === 'playing' || machine.current === 'dying';
+  if (machine.current === 'playing') {
+    // The world may be in slow motion. Your typing never is.
+    for (let left = dt; left > 1e-6; left -= MAX_STEP) {
+      const step = Math.min(left, MAX_STEP);
+      sim.update(step * sim.pace, step);
+    }
+    handleEvents();
+  } else if (machine.current === 'dying') {
+    dyingFor += dt;
+    sim.update(dt * view.pace, dt);
+    handleEvents();
+    if (dyingFor >= DEATH.lasts) machine.go('results');
+  } else if (sim === titleShow) titleShow.drift(dt);
+  const world = machine.current === 'dying' ? view.pace : sim.pace;
+  const paused = machine.current === 'paused';
+  view.blurred = paused && !screens.pageOpen;
+  // A picture that doesn't change needn't be drawn again.
+  if (!paused || !view.resting) view.render(sim, running ? dt * world : sim === titleShow ? dt : 0, paused ? 0 : dt, since);
+  const { current } = machine;
+  view.listen(sim, dt, current === 'playing' || current === 'paused' || current === 'dying' ? current : 'menu');
+  hud.update(sim, dt);
+  view.words.panels = hud.panels;
+}
+
+screens.loading(0);
+view
+  .load(settings, (done) => screens.loading(done))
+  .then(() => {
+    machine.go('title');
+    void sync.start(customised);
+    last = performance.now();
+    requestAnimationFrame(frame);
+  })
+  .catch((error: unknown) => {
+    console.error(error);
+    screens.failed();
+  });
+
+if (import.meta.env.DEV) {
+  void import('./dev/devTools').then(({ startDevTools }) =>
+    startDevTools({ sim: () => sim, state: () => machine.current, view, pace }),
+  );
+}

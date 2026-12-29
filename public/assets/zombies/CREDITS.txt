@@ -1,0 +1,17 @@
+Zombie models used in TypeShoot, all changed for the game.
+Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+
+"Police 3D Model" by Aayush.Bhattarai, https://sketchfab.com/3d-models/police-3d-model-c02d07f380f74bd485a4820f0f5f7541
+"Tactical Gear" by drcrazzie, https://sketchfab.com/3d-models/tactical-gear-2211ca194dbc4cf68065fb370aee24c7
+"The Bloated One" by khirdanreza, https://sketchfab.com/3d-models/the-bloated-one-012916b79a7f424cbf4bee5d7d380143
+"Zombie (Female 1)" by LokitoBlu, https://sketchfab.com/3d-models/zombie-female-1-ce037bf3c08e40eea92df46e4ec32b16
+"Zombie (Male 1)" by LokitoBlu, https://sketchfab.com/3d-models/zombie-male-1-f40dda49b8b94f2faedf58679f676763
+"Zombie (Rigged & Animated)" by Aiden Studios, https://sketchfab.com/3d-models/zombie-rigged-animated-131688807ad444609ed9b2ed572dc4aa
+"Zombie Mutant" by L., https://sketchfab.com/3d-models/zombie-mutant-795f6432ebcb4c39a2aa5039752be92a
+"Zombie_Smoke_Mummy_Character_12_MB" by Mehdi Shahsavan, https://sketchfab.com/3d-models/zombie-smoke-mummy-character-12-mb-855ade268167415e954f4377ed4519c5
+"Zombie_Smoke_Mummy_Character_12_MB" by Mehdi Shahsavan, https://sketchfab.com/3d-models/zombie-smoke-mummy-character-12-mb-ce5457cbfd9543ee913f823db5b748b6
+"creature ( rigged)" by aziz, https://sketchfab.com/3d-models/creature-rigged-7e2e11ee98e340349c9f726dd34f7ffe
+
+Zombie movements: 100STYLE dataset by Ian Mason, Sebastian Starke and Taku Komura, changed for the game.
+Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+https://zenodo.org/records/8127870

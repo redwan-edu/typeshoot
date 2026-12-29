@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TypeShoot viewing room</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+      form { position: fixed; top: 12px; left: 12px; display: grid; gap: 8px; padding: 12px; background: #000a; border-radius: 6px; }
+      form[hidden] { display: none; }
+      label { display: grid; grid-template-columns: 90px 150px; align-items: center; }
+      select, input { font: inherit; color: inherit; background: #222; border: 1px solid #555; border-radius: 4px; padding: 3px 6px; }
+      .word { position: fixed; left: 0; top: 0; font: 700 22px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 0 4px #000, 0 0 2px #000; }
+      output { font-variant-numeric: tabular-nums; }
+    </style>
+  </head>
+  <body>
+    <canvas id="room"></canvas>
+    <form id="controls"></form>
+    <script type="module" src="/src/dev/viewingRoom.ts"></script>
+  </body>
+</html>

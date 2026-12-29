@@ -1,0 +1,20 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+.dev.vars*
+.wrangler/
+# The database of the local server
+server/.data/
+.DS_Store
+*.blend1
+# Rebuilt by tools/build_station.sh
+assets-source/station/
+# Rebuilt by tools/build_weapon.sh
+assets-source/weapon/
+# Downloaded from Sketchfab (links in CREDITS.md) and rebuilt by tools/build_walker.sh and tools/build_zombies.sh
+assets-source/zombies/
+# Downloaded from Sketchfab (links in CREDITS.md) and rebuilt by tools/arsenal.py
+assets-source/arsenal/
+__pycache__/

@@ -1,0 +1,348 @@
+import type { Sounds } from '../audio/sounds';
+import { FOV_RANGE, TEXT_SIZES, type Settings } from '../config/settings';
+import { QUALITY_LEVELS, type Quality } from '../config/quality';
+import { DIFFICULTIES } from '../config/tuning';
+import type { GameState } from '../core/state';
+import type { Simulation } from '../core/simulation';
+import type { Sync } from '../data/sync';
+import { showCredits } from './credits';
+import { listenToMenuKeys } from './menuKeys';
+import { showLeaderboard, showPlayer, type Page } from './onlineScreens';
+import { Tunnel } from './tunnel';
+
+export interface ScreensOptions {
+  readonly settings: Settings;
+  readonly sync: Sync;
+  /** Start, resume or play again. */
+  onContinue(): void;
+  /** This setting was changed. */
+  onSettings(key: keyof Settings): void;
+  /** The graphics quality in use, and whether the pictures were loaded at half their size. */
+  quality(): { readonly now: Quality; readonly lean: boolean };
+  /** Plays something. */
+  sound(what: (sounds: Sounds) => void): void;
+}
+
+/** Seconds until the first line of the results appears, between two of them, and for the score to count up. */
+const TALLY = { first: 1.5, each: 0.24, score: 0.5, counts: 0.9 } as const;
+const capital = (word: string) => word[0]!.toUpperCase() + word.slice(1);
+const number = (value: number) => value.toLocaleString('en-US');
+
+/** Draws every menu: loading, title, pause, results, settings and the pages from the server. */
+export class Screens {
+  private readonly root = document.getElementById('screen')!;
+  /** Settings, leaderboards or your player are open on top of a menu. */
+  pageOpen = false;
+  /** Paused in the middle of a run. */
+  private running = false;
+  private redraw = () => {};
+  private tunnel: Tunnel | null = null;
+
+  constructor(private readonly options: ScreensOptions) {
+    listenToMenuKeys(this.root);
+    this.root.addEventListener('click', (e) => (e.target as Element).closest('button, input[type="checkbox"]') && options.sound((s) => s.menu(true)));
+    // Only when you go there yourself: a new screen chooses its first button without a sound.
+    this.root.addEventListener('keyup', (e) => /^(Arrow|Tab)/.test(e.key) && (e.target as Element).matches('button, input, select') && options.sound((s) => s.menu(false)));
+  }
+
+  /** Someone who finds movement on the screen unpleasant. */
+  private get still(): boolean {
+    return this.options.settings.calmCamera || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  loading(done: number): void {
+    let bar = this.root.querySelector('progress');
+    if (!bar) {
+      this.tunnel ??= new Tunnel();
+      this.root.dataset.screen = 'loading';
+      this.root.replaceChildren();
+      this.add('p', 'Entering the station');
+      bar = this.add('progress') as HTMLProgressElement;
+      bar.setAttribute('aria-label', 'Loading');
+    }
+    // The total grows while files are discovered, so never let it move backwards.
+    bar.value = Math.max(bar.value, done);
+    this.tunnel?.progress(bar.value);
+  }
+
+  failed(): void {
+    this.tunnel?.arrive();
+    this.root.replaceChildren();
+    this.add('h1', 'Could not load the station').className = 'small';
+    this.add('p', 'Check your connection, then reload the page.');
+    this.button('Reload', () => location.reload());
+  }
+
+  /** `best` is the highest score before this run. `again` shows a screen that was already there before. */
+  show(state: GameState, sim: Simulation, best = 0, again = false): void {
+    this.tunnel?.arrive();
+    this.tunnel = null;
+    this.pageOpen = false;
+    this.redraw = () => this.show(state, sim, best, true);
+    this.root.hidden = state === 'playing' || state === 'dying';
+    this.running = state === 'paused';
+    this.root.classList.toggle('over', state === 'results');
+    this.root.classList.toggle('settled', again);
+    this.root.dataset.screen = state;
+    this.root.replaceChildren();
+    if (state === 'title') {
+      const name = this.add('h1', 'Type');
+      name.append(document.createElement('br'));
+      this.add('em', 'Shoot', name);
+      this.add('div').className = 'tape';
+      this.menu('Start', true);
+      this.keys();
+    } else if (state === 'paused') {
+      this.add('h1', 'Paused');
+      this.add('div').className = 'tape';
+      this.menu('Resume', false);
+    } else if (state === 'results') {
+      this.add('h1', 'Game over');
+      this.results(sim, best, again);
+      const button = this.button('Play again');
+      this.add('kbd', 'Enter', button);
+      const row = this.add('div');
+      row.className = 'links';
+      this.links(true, row);
+    }
+  }
+
+  /** Before the very first run: what is in this game, and how to tone it down. */
+  warn(onAccept: () => void): void {
+    const { settings } = this.options;
+    const { body } = this.openPage('Before you start', '');
+    this.root.dataset.screen = 'warning';
+    this.add('p', 'TypeShoot shows blood, torn bodies and sudden attacks.', body);
+    this.add('p', 'Lamps flicker and guns flash. This can cause seizures in people with photosensitive epilepsy.', body);
+    const form = this.form(body);
+    this.row(form, 'Reduced blood and gore', this.tick(settings.gore === 'reduced', (on) => this.change('gore', on ? 'reduced' : 'full')));
+    this.row(form, 'Less flashing', this.tick(settings.lessFlashing, (on) => this.change('lessFlashing', on)));
+    this.row(form, 'Less camera movement', this.tick(settings.calmCamera, (on) => this.change('calmCamera', on)));
+    this.add('p', 'You can change these at any time in the settings.', body).className = 'small-print';
+    this.button('I understand', onAccept);
+  }
+
+  private results({ score, kills, time, typing, difficulty }: Simulation, best: number, again: boolean): void {
+    const points = this.add('div', number(score.points));
+    points.className = 'points';
+    if (!again) this.countUp(points, score.points);
+    const isBest = score.points > best;
+    const name = difficulty === 'normal' ? '' : ` on ${capital(difficulty)}`;
+    this.add('p', isBest ? `New personal best${name}` : `Personal best${name}: ${number(best)}`).className = isBest ? 'best new' : 'best';
+    const list = this.add('dl');
+    const line = (label: string, value = '') => {
+      const i = list.children.length / 2;
+      const parts = [this.add('dt', label, list), this.add('dd', value, list)];
+      for (const part of parts) part.style.animationDelay = `${TALLY.first + i * TALLY.each}s`;
+      if (!again) setTimeout(() => list.isConnected && this.options.sound((s) => s.tally(i + 1)), (TALLY.first + i * TALLY.each) * 1000);
+      return parts[1]!;
+    };
+    line('Kills', `${kills}`);
+    line('Words per minute', `${Math.round(typing.speed)}`);
+    line('Accuracy', `${Math.round(typing.accuracy * 100)}%`);
+    line('Longest combo', `${number(score.bestStreak)} ${score.bestStreak === 1 ? 'letter' : 'letters'}`);
+    line('Time survived', `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`);
+    const worst = typing.worst();
+    const letters = line('Most missed', worst.length === 0 ? 'None' : '');
+    letters.className = 'letters';
+    for (const { letter, times } of worst) this.add('kbd', letter.toUpperCase(), letters).title = `Missed ${times === 1 ? 'once' : `${times} times`}`;
+  }
+
+  /** The score runs up to its final value. */
+  private countUp(points: HTMLElement, score: number): void {
+    if (this.still || score === 0) return;
+    points.setAttribute('aria-label', number(score));
+    points.textContent = '0';
+    const from = performance.now() + TALLY.score * 1000;
+    const frame = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - from) / 1000 / TALLY.counts));
+      points.textContent = number(Math.round(score * (1 - (1 - t) ** 3)));
+      if (t < 1 && points.isConnected) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    setTimeout(() => points.isConnected && this.options.sound((s) => s.tally(0)), TALLY.score * 1000);
+  }
+
+  private add<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', parent: HTMLElement = this.root): HTMLElementTagNameMap[K] {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    parent.append(element);
+    return element;
+  }
+
+  /** Returns true if a page was open on top of the menu and is now closed. */
+  closePage(): boolean {
+    if (!this.pageOpen) return false;
+    this.redraw();
+    return true;
+  }
+
+  private button(text: string, onClick = () => this.options.onContinue()): HTMLElement {
+    const button = this.add('button', text);
+    button.addEventListener('click', onClick);
+    button.focus();
+    return button;
+  }
+
+  /** A list with the most important button on top. */
+  private menu(first: string, all: boolean): void {
+    const list = this.add('div');
+    list.className = 'menu';
+    const button = this.button(first);
+    list.append(button);
+    this.links(all, list);
+    button.focus();
+  }
+
+  /** What you need to know to survive the first minute. */
+  private keys(): void {
+    const list = this.add('div');
+    list.className = 'keys';
+    for (const [keys, what] of [
+      [['A', '–', 'Z'], 'Type the word to shoot'],
+      [['←', '→'], 'Step out of the way'],
+      [['Mouse'], 'Aim'],
+      [['Wheel', 'Tab'], 'Change weapon'],
+      [['Right button'], 'Scope'],
+      [['Esc'], 'Pause'],
+    ] as const) {
+      const line = this.add('div', '', list);
+      const caps = this.add('span', '', line);
+      for (const key of keys) this.add(key === '–' ? 'span' : 'kbd', key, caps);
+      line.append(what);
+    }
+  }
+
+  /** While a run is waiting, only the settings can be opened. */
+  private links(all: boolean, row: HTMLElement): void {
+    const link = (text: string, open: () => void) => {
+      const button = this.add('button', text, row);
+      button.className = 'quiet';
+      button.addEventListener('click', open);
+    };
+    const { sync, settings } = this.options;
+    if (all) {
+      link('Leaderboards', () => showLeaderboard(this.openPage('Leaderboards'), sync, settings.difficulty, () => this.openPlayer(), this.still, () => this.options.sound((s) => s.board())));
+      link('Your player', () => this.openPlayer());
+    }
+    link('Settings', () => this.showSettings());
+    if (all) link('Credits', () => showCredits(this.openPage('Credits').body));
+  }
+
+  private openPlayer(): void {
+    showPlayer(this.openPage('Your player'), this.options.sync);
+  }
+
+  /** Empties the screen for something else. It closes again with its button or Escape. */
+  private openPage(title: string, close = 'Done'): Page {
+    this.pageOpen = true;
+    this.root.dataset.screen = 'page';
+    this.root.classList.remove('over');
+    this.root.replaceChildren();
+    this.root.scrollTop = 0;
+    this.add('h1', title).className = 'small';
+    const body = this.add('div');
+    body.className = 'page';
+    if (close) this.button(close, () => this.closePage());
+    return { body, isOpen: () => body.isConnected };
+  }
+
+  private change<K extends keyof Settings>(key: K, value: Settings[K]): void {
+    this.options.settings[key] = value;
+    this.options.onSettings(key);
+  }
+
+  private form(parent: HTMLElement, title = ''): HTMLFormElement {
+    const form = this.add('form', '', parent);
+    if (title) this.add('h2', title, form);
+    form.addEventListener('submit', (e) => e.preventDefault());
+    return form;
+  }
+
+  private row(form: HTMLElement, label: string, control: HTMLElement, note?: HTMLElement): void {
+    const line = this.add('label', '', form);
+    this.add('span', label, line);
+    // The note comes first and would take the label for itself.
+    control.id = `setting-${label.toLowerCase().replaceAll(' ', '-')}`;
+    line.htmlFor = control.id;
+    line.append(...(note ? [note, control] : [control]));
+  }
+
+  private choice<T>(options: readonly (readonly [string, T])[], current: T, onPick: (value: T) => void): HTMLSelectElement {
+    const select = document.createElement('select');
+    options.forEach(([text, value], i) => select.add(new Option(text, `${i}`, false, value === current)));
+    select.addEventListener('change', () => onPick(options[select.selectedIndex]![1]));
+    return select;
+  }
+
+  private tick(current: boolean, onPick: (value: boolean) => void): HTMLInputElement {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = current;
+    box.addEventListener('change', () => onPick(box.checked));
+    return box;
+  }
+
+  /** A slider and the text that belongs to its value. */
+  private slider(min: number, max: number, step: number, current: number, text: (value: number) => string, onPick: (value: number) => void): [HTMLInputElement, HTMLOutputElement] {
+    const slider = document.createElement('input');
+    Object.assign(slider, { type: 'range', min: `${min}`, max: `${max}`, step: `${step}` });
+    slider.value = `${current}`;
+    const shown = document.createElement('output');
+    shown.textContent = text(current);
+    slider.addEventListener('input', () => {
+      shown.textContent = text(Number(slider.value));
+      onPick(Number(slider.value));
+    });
+    return [slider, shown];
+  }
+
+  /** Every change shows at once in the station behind it. */
+  private showSettings(): void {
+    const { settings, quality } = this.options;
+    const { body } = this.openPage('Settings');
+    this.root.dataset.screen = 'settings';
+    const note = (text = '') => {
+      const output = document.createElement('output');
+      output.textContent = text;
+      return output;
+    };
+
+    const game = this.form(body, 'Game');
+    // A run keeps the difficulty it started with.
+    this.row(game, 'Difficulty', this.choice(DIFFICULTIES.map((level) => [capital(level), level] as const), settings.difficulty, (v) => this.change('difficulty', v)), note(this.running ? 'from the next run' : ''));
+    this.row(game, 'Full screen', this.tick(settings.fullScreen, (v) => this.change('fullScreen', v)));
+
+    const picture = this.form(body, 'Picture');
+    const about = note();
+    const explain = () => {
+      const { now, lean } = quality();
+      about.textContent = settings.quality === 'auto' ? `now ${capital(now)}` : lean && settings.quality !== 'low' ? 'sharper after a restart' : '';
+    };
+    explain();
+    const levels = QUALITY_LEVELS.map((level) => [capital(level), level] as const);
+    this.row(picture, 'Graphics quality', this.choice([['Automatic', 'auto'] as const, ...levels], settings.quality, (v) => (this.change('quality', v), explain())), about);
+    this.row(picture, 'Field of view', ...this.slider(FOV_RANGE.min, FOV_RANGE.max, 1, settings.fov, (v) => `${v}°`, (v) => this.change('fov', v)));
+
+    const sound = this.form(body, 'Sound');
+    for (const [label, key] of [['Effects', 'volume'], ['Music', 'music'], ['Ambience', 'ambience']] as const) {
+      this.row(sound, label, ...this.slider(0, 100, 5, Math.round(settings[key] * 100), (v) => `${v}%`, (v) => this.change(key, v / 100)));
+    }
+
+    const reading = this.form(body, 'Words');
+    const names = ['Normal', 'Large', 'Extra large'];
+    this.row(reading, 'Word size', this.choice(TEXT_SIZES.map((size, i) => [names[i]!, size] as const), settings.textSize, (v) => this.change('textSize', v)));
+    this.row(reading, 'Easy-reading font', this.tick(settings.easyFont, (v) => this.change('easyFont', v)));
+    const sample = this.add('div', '', reading);
+    sample.className = 'sample';
+    sample.setAttribute('aria-hidden', 'true');
+    this.add('span', 'st', sample).className = 'typed';
+    this.add('span', 'a', sample).className = 'next';
+    sample.append('tion');
+
+    const comfort = this.form(body, 'Comfort');
+    this.row(comfort, 'Blood and gore', this.choice([['Full', 'full'], ['Reduced', 'reduced']] as const, settings.gore, (v) => this.change('gore', v)));
+    this.row(comfort, 'Less flashing', this.tick(settings.lessFlashing, (v) => this.change('lessFlashing', v)));
+    this.row(comfort, 'Less camera movement', this.tick(settings.calmCamera, (v) => this.change('calmCamera', v)));
+  }
+}

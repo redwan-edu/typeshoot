@@ -1,0 +1,12 @@
+// The server of TypeShoot on Cloudflare Workers.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "typeshoot",
+  "main": "server/worker.ts",
+  "compatibility_date": "2026-12-17",
+  // The address of the database holds its password. It is never written here: `wrangler secret put DATABASE_URL` stores it.
+  "secrets": { "required": ["DATABASE_URL"] },
+  // Requests from one internet address in a minute.
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
+  "observability": { "enabled": true, "logs": { "enabled": true }, "traces": { "enabled": true, "head_sampling_rate": 0.05 } }
+}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>TypeShoot</title>
+  </head>
+  <body>
+    <canvas id="view" aria-label="Game view"></canvas>
+    <div id="words" aria-hidden="true"></div>
+    <div id="hud" hidden>
+      <section id="vitals">
+        <div id="health" role="img"><b></b><div></div></div>
+        <div id="kills"><b></b><span>Kills</span></div>
+        <div id="threat"><span>Threat</span><b></b><i></i></div>
+      </section>
+      <section id="profile">
+        <header><strong id="nickname">Survivor</strong><span id="tag"></span></header>
+        <div id="score"></div>
+        <div id="combo"><i></i><span>Combo</span><b></b></div>
+        <ol id="feed"></ol>
+      </section>
+      <div id="weapons"></div>
+      <div id="radar"></div>
+      <div id="ruler"></div>
+      <div id="power" hidden><span></span><i></i></div>
+      <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+      <div id="current"></div>
+    </div>
+    <main id="screen"></main>
+    <div id="sync" role="status" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
