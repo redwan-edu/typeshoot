@@ -13,8 +13,8 @@ describe('what the guns fire', () => {
   it('is something else for each: one slug, three bolts, one bullet', () => {
     expect(guns.map(([, { kind }]) => kind)).toEqual(['slug', 'bolts', 'bullet']);
     expect(guns.map(([, { burst }]) => burst)).toEqual([1, 3, 1]);
-    // Only the pistol has cartridges.
-    expect(guns.map(([kind]) => WEAPONS[kind].magazine)).toEqual([false, false, true]);
+    // Only the pistol throws out an empty case with every shot.
+    expect(guns.map(([kind]) => WEAPONS[kind].brass)).toEqual([false, false, true]);
   });
 
   it.each(guns)('of the %s flies, lands once for each piece, and is gone', (_, look) => {

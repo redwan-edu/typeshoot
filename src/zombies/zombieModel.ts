@@ -6,7 +6,7 @@ import { Rig } from './rig';
 import { makeZombieMaterial, type ZombieLook, type ZombieShape, type ZombieTextures } from './zombieMaterial';
 import { ZOMBIE_TYPES, type ZombieType, type ZombieTypeName } from './zombieTypes';
 
-/** Bones the game moves itself, on top of the animation. Every zombie has one head, except The Hive with six. */
+/** Bones the game moves itself, on top of the animation. Every zombie has one head, except The Hive with ten. */
 export interface ZombieHead {
   readonly head: THREE.Bone;
   readonly jaw: THREE.Bone;
@@ -41,8 +41,8 @@ export interface ZombieBody {
   whereIs(spot: HitSpot, point: THREE.Vector3, normal: THREE.Vector3): void;
   /** Shows the version that suits this distance. */
   setDetail(distance: number): void;
-  /** Takes a part off the body, in the pose it has now. */
-  tear(piece: string): TornPiece;
+  /** Takes a part off the body, or several that stay together, in the pose they have now. */
+  tear(...pieces: string[]): TornPiece;
   /** Whether it casts a shadow. */
   shade(on: boolean): void;
 }
@@ -166,35 +166,35 @@ export class ZombieModel {
       normal.copy(spot.normal).transformDirection(moved);
     };
     const rig = new Rig(skeleton);
-    const tear = (piece: string): TornPiece => {
-      pieces.get(piece)!.visible = false;
+    const tear = (...names: string[]): TornPiece => {
+      for (const name of names) pieces.get(name)!.visible = false;
       const root = new THREE.Group();
       const rootBone = this.rootBone.clone(true);
       root.add(rootBone);
       const named = new Map<string, THREE.Bone>();
       rootBone.traverse((o) => o instanceof THREE.Bone && named.set(o.name, o));
       const own = new THREE.Skeleton(this.skeleton.bones.map((b) => named.get(b.name)!), this.skeleton.boneInverses);
-      const geometries = this.shapes.get(outfit)!.get(piece)!;
-      const meshes = geometries.map((geometry) => {
+      const parts = names.map((name) => this.shapes.get(outfit)!.get(name)!);
+      const sets = parts.map((geometries) => geometries.map((geometry) => {
         const mesh = new THREE.SkinnedMesh(geometry, material);
         mesh.bind(own, new THREE.Matrix4());
         mesh.castShadow = mesh.receiveShadow = true;
         // It may fly far away from where its skeleton started.
         mesh.frustumCulled = false;
         return mesh;
-      });
-      root.add(...meshes);
-      show([meshes], 0);
+      }));
+      root.add(...sets.flat());
+      show(sets, 0);
       const loose = new Rig(own);
       loose.turn.forEach((turn, i) => turn.copy(rig.turn[i]!));
       loose.shift.copy(rig.shift);
       loose.place();
       // Some bones are moved by hand, such as the one of a lamp on a chain.
       loose.at.forEach((at, i) => at.copy(rig.at[i]!));
-      const [detailed] = geometries;
+      const [[detailed]] = parts as [Versions, ...Versions[]];
       if (!detailed!.boundingSphere) detailed!.computeBoundingSphere();
       const { center, radius } = detailed!.boundingSphere!;
-      return { root, rig: loose, middle: center.clone(), radius, setDetail: (distance) => show([meshes], distance), dispose: () => own.dispose() };
+      return { root, rig: loose, middle: center.clone(), radius, setDetail: (distance) => show(sets, distance), dispose: () => own.dispose() };
     };
     const shade = (on: boolean) => {
       for (const mesh of versions.flat()) mesh.castShadow = on;
@@ -242,5 +242,6 @@ const moved = new THREE.Matrix4();
 
 /** Endings of the bone names of each head: '' for the first, then '_2', '_3' and so on. */
 function headNames(skeleton: THREE.Skeleton): string[] {
-  return skeleton.bones.map((b) => /^word(_\d)?$/.exec(b.name)).filter((m) => m !== null).map((m) => m[1] ?? '').sort();
+  const ends = skeleton.bones.map((b) => /^word(_\d+)?$/.exec(b.name)).filter((m) => m !== null).map((m) => m[1] ?? '');
+  return ends.sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
 }

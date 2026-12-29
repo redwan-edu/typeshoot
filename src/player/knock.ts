@@ -8,6 +8,8 @@ const JOLTS: Record<Cause, { pitch: number; yaw: number; roll: number; push: num
   claw: { pitch: -0.05, yaw: 0.17, roll: 0.13, push: -0.1 },
   /** Your head snaps back. */
   spit: { pitch: 0.15, yaw: 0.07, roll: 0.07, push: -0.12 },
+  poison: { pitch: 0.17, yaw: 0.09, roll: 0.1, push: -0.16 },
+  breach: { pitch: 0.2, yaw: 0.05, roll: 0.2, push: -0.5 },
   /** Hit by something the weight of a car. */
   lunge: { pitch: 0.13, yaw: 0.04, roll: 0.17, push: -0.42 },
   /** Knocked sideways. */

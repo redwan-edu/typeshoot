@@ -23,7 +23,7 @@ export class Assets {
   /** Without `loadPicture`, pictures go to the graphics card when they are first drawn. `lean` halves their size, for computers with little graphics memory. */
   constructor(sharpness: number, onProgress: (done: number) => void, lean = false, loadPicture?: LoadPicture) {
     this.manager.onProgress = (_url, loaded, total) => onProgress(loaded / total);
-    this.textures = new Textures(loadPicture ?? (lean ? leanLoader(this.manager) : usualLoader(this.manager)), Math.min(lean ? 2 : 8, sharpness));
+    this.textures = new Textures(loadPicture ?? pictureLoader(this.manager, lean), Math.min(lean ? 2 : 8, sharpness));
   }
 
   readonly json = async <T>(file: string): Promise<T> => (await get(file)).json() as Promise<T>;
@@ -37,18 +37,6 @@ export class Assets {
   }
 }
 
-function usualLoader(manager: THREE.LoadingManager): LoadPicture {
-  const loader = new THREE.TextureLoader(manager);
-  return async (url, isColour, sharpness) => {
-    const texture = await loader.loadAsync(url);
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.flipY = false;
-    texture.anisotropy = sharpness;
-    if (isColour) texture.colorSpace = THREE.SRGBColorSpace;
-    return texture;
-  };
-}
-
 /** Unpacks a picture, at half its size if it is `lean`. Small pictures stay as they are. */
 export async function unpack(file: Blob, lean: boolean): Promise<ImageBitmap> {
   const as = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } as const;
@@ -59,18 +47,25 @@ export async function unpack(file: Blob, lean: boolean): Promise<ImageBitmap> {
   return half;
 }
 
-function leanLoader(manager: THREE.LoadingManager): LoadPicture {
+/**
+ * Unpacks pictures in the background, several at a time. The usual loader leaves that to the moment they go to the
+ * graphics card, one after the other, and everything else has to wait for it.
+ */
+function pictureLoader(manager: THREE.LoadingManager, lean: boolean): LoadPicture {
   return async (url, isColour, sharpness) => {
     manager.itemStart(url);
     try {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`Could not load ${url}`);
-      const texture = new THREE.Texture(await unpack(await response.blob(), true));
+      const picture = await unpack(await response.blob(), lean);
+      const texture = new THREE.Texture(picture);
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
       texture.flipY = false;
       texture.anisotropy = sharpness;
       if (isColour) texture.colorSpace = THREE.SRGBColorSpace;
       texture.needsUpdate = true;
+      // The graphics card has its own copy then.
+      texture.onUpdate = () => picture.close();
       return texture;
     } finally {
       manager.itemEnd(url);

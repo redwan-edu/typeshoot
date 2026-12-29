@@ -1,6 +1,6 @@
 /** Decides whether a run can really have happened. The numbers come from the game's own rules, so they always match. */
-import { DIFFICULTIES, LAST_TIER, SCORE, SPAWN, TIERS, WORD_PACE, ZOMBIES, type ZombieKind } from '../src/config/tuning';
-import { masterAt } from '../src/core/arrivals';
+import { LEAST_INTERVAL, reachedBy } from '../src/config/levels';
+import { DIFFICULTIES, SCORE, SPAWN, WORD_PACE, ZOMBIES, type ZombieKind } from '../src/config/tuning';
 import type { Run } from '../src/data/protocol';
 
 /** Nobody types faster than this for a whole run. The world record is around 220. */
@@ -40,8 +40,7 @@ function combos(letters: number, best: number, ahead = 0): number {
 
 /** No run with these letters, kills and combo can score more. */
 export function mostPoints({ letters, bestCombo, kills }: Pick<Run, 'letters' | 'bestCombo' | 'kills'>): number {
-  let masters = 0;
-  while (masterAt(masters).kills < kills) masters++;
+  const { masters } = reachedBy(kills);
   const typed = SCORE.letter * combos(letters, bestCombo) + SCORE.wordPerLetter * combos(letters, bestCombo, LONGEST_WORD);
   return typed + (MASTER * masters + DEAREST * (kills - masters)) * SCORE.comboFrom.filter((from) => bestCombo >= from).length;
 }
@@ -56,14 +55,9 @@ export function impossible(run: Run): string | null {
   if (letters > (FASTEST * 5 * typingTime) / 60 + SPARE_LETTERS) return 'typed too fast';
   if (bestCombo > letters) return 'combo longer than the letters typed';
   if (kills > letters) return 'too few letters for the kills';
-  const quickest = Math.min(SPAWN.idle, LAST_TIER.least / WORD_PACE[difficulty]);
+  const quickest = Math.min(SPAWN.idle, LEAST_INTERVAL / WORD_PACE[difficulty]);
   if (kills * quickest > duration + SPARE_SECONDS) return 'too many kills for the time';
   if (score > mostPoints(run)) return 'score too high';
   if (Object.values(missed).reduce((sum, times) => sum + times, 0) > typos) return 'more missed letters than typos';
   return null;
-}
-
-/** 1 to 6. */
-export function tierOf(kills: number): number {
-  return TIERS.filter(({ fromKills }) => kills >= fromKills).length;
 }

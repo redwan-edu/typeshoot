@@ -8,11 +8,11 @@ import type { Assets } from '../world/assets';
 import { shared } from '../world/shared';
 import { Burst } from './burst';
 import { GunScreen } from './gunScreen';
-import { Hands, Place, type SavedPlace } from './hands';
+import { Hands, Place, type Curl, type SavedPlace } from './hands';
 import { AimTurn, Follow, Kick, Spring, smooth } from './motion';
-import { Reload, type LeftHand, type ReloadStep } from './reload';
+import { Reload, type Mark, type Station, type Three } from './reload';
 import { reticle } from './scopeSight';
-import { plasma, scopePart, weaponLook, weaponMaterial } from './weaponMaterials';
+import { chargeBar, plasma, scopePart, weaponLook, weaponMaterial } from './weaponMaterials';
 
 /** Where your shoulders are, seen from your eye, and where your elbows point. */
 const SHOULDER = { r: new THREE.Vector3(0.2, -0.33, 0.1), l: new THREE.Vector3(-0.2, -0.33, 0.1) };
@@ -22,10 +22,40 @@ const AT_HIP = 0.55;
 /** Your wrists drop too. From behind the gun hides that the fingers move along. */
 const WRISTS = { drop: 0.72, low: 0.034 };
 const ELBOW = { r: new THREE.Vector3(0.75, -1, 0.1), l: new THREE.Vector3(-0.75, -1, 0.1) };
-/** Where the power cells hang on your belt. */
+/** Where your magazines hang on your belt. */
 const BELT = new THREE.Vector3(-0.17, -0.6, -0.24);
-/** The middle of what you hold, seen from the wrist: along the fingers, and out of the palm. */
-const IN_HAND = { along: 0.118, out: 0.036 };
+/**
+ * How the left hand takes hold of something: where its fingers point and which way the palm looks, both seen from the
+ * gun, how far from the wrist it lies in the hand, and how the fingers bend.
+ */
+interface Grip {
+  readonly fingers: Three;
+  readonly palm: Three;
+  /** Along the fingers, and out of the palm. With `finger` the tip of the index finger is what touches it. */
+  readonly along?: number;
+  readonly out?: number;
+  /** From the middle of the part to where you hold it. */
+  readonly shift?: Three;
+  readonly curl: Curl;
+}
+const POINTING: Curl = { point: 0.86, thumb: 0.35, middle: -0.7, ring: -0.55, pink: -0.55 };
+const GRIPS: Record<WeaponKind, { readonly [station in Exclude<Station, 'hold' | 'belt'>]?: Grip }> = {
+  sniper: {
+    magazine: { fingers: [0.12, 0.3, -1], palm: [1, 0.12, 0], along: 0.108, out: 0.032, shift: [0, -0.018, 0.012], curl: { all: 0.25, thumb: 0.3 } },
+    bolt: { fingers: [0.42, 0.85, -0.3], palm: [0.35, 0.1, 1], along: 0.104, out: 0.022, curl: { all: -0.15, thumb: 0.25 } },
+  },
+  blaster: {
+    magazine: { fingers: [0.32, 0.18, -1], palm: [1, -0.4, 0.2], along: 0.1, out: 0.044, shift: [0, 0, 0.01], curl: { all: 0.3, thumb: 0.25 } },
+    eject: { fingers: [0.66, 0.16, -0.72], palm: [0.25, -1, 0], curl: POINTING },
+    reset: { fingers: [0.72, 0.1, -0.7], palm: [0.25, -1, 0], curl: POINTING },
+  },
+  pistol: {
+    magazine: { fingers: [0.5, 0.12, -1], palm: [0.12, 1, -0.35], along: 0.1, out: 0.034, shift: [0, -0.052, 0.022], curl: { all: 0.35, thumb: 0.2 } },
+  },
+};
+const EMPTY_HAND: Curl = { all: 0.55 };
+/** Seconds a magazine falls until you no longer see it. */
+const FALLS = 0.75;
 
 export interface WeaponInput {
   /** The head of the zombie that is being typed, in the world. */
@@ -36,6 +66,12 @@ export interface WeaponInput {
   scope: number;
   /** Size of the picture through the scope, compared to a normal view of 70 degrees. 1 at the hip. */
   zoom: number;
+  /** Seconds since the reload began, or null while the gun can shoot, and how full it is, from 0 to 1. */
+  reload: number | null;
+  loaded: number;
+  /** While you watch a master die you let the gun sink, from 0 to 1, and the view closes in to this share of its size. */
+  aside: number;
+  closer: number;
   word: string;
   typed: number;
   combo: number;
@@ -62,9 +98,9 @@ export interface WeaponInput {
 interface SavedWeapon {
   wrist: SavedPlace;
   fingers: Record<string, [number, number, number, number]>;
-  /** The left hand, and where the power cell goes in. */
   left: { wrist: SavedPlace; fingers: Record<string, [number, number, number, number]> };
-  well: [number, number, number];
+  /** Which way the magazine comes out. */
+  pull: [number, number, number];
   muzzle: [number, number, number];
   vents: [number, number, number];
   sight: { height: number; back: number };
@@ -77,14 +113,20 @@ interface Tool {
   readonly fingers: Record<string, THREE.Quaternion>;
   /** How the left hand holds a gun. */
   readonly left: { wrist: Place; fingers: Record<string, THREE.Quaternion> };
-  readonly well: THREE.Vector3;
+  readonly pull: THREE.Vector3;
+  /** The magazine or energy cell, where it belongs, and a second one that falls. */
+  readonly magazine: THREE.Object3D;
+  readonly seat: THREE.Vector3;
+  readonly old: THREE.Object3D;
   /** Where a shot leaves it. */
   readonly tip: THREE.Vector3;
   readonly vents: THREE.Vector3;
   readonly sight: { height: number; back: number };
-  readonly slide: THREE.Object3D | null;
-  readonly trigger: THREE.Object3D | null;
+  /** Parts that move on their own, and where they are at rest. */
+  readonly parts: Partial<Record<PartName, { readonly node: THREE.Object3D; readonly at: THREE.Vector3 }>>;
 }
+const PARTS = ['slide', 'trigger', 'catch', 'bolt', 'lid', 'eject', 'reset', 'focus', 'focus2'] as const;
+type PartName = (typeof PARTS)[number];
 
 /** The weapon on its way out of your hands, in the coordinates of the floor it falls to. */
 interface Fallen {
@@ -96,11 +138,11 @@ interface Fallen {
   readonly torch: { from: THREE.Quaternion; to: THREE.Quaternion };
 }
 
-/** A power cell that was thrown out. */
-interface Empty {
+/** The old magazine on its way to the floor. */
+interface Falling {
   time: number;
-  readonly at: THREE.Vector3;
   readonly speed: THREE.Vector3;
+  readonly spin: Three;
 }
 
 /** The three guns and the hands that hold them, attached to the camera. One is drawn at a time. */
@@ -124,21 +166,21 @@ export class Weapon {
   private readonly screen = new GunScreen();
   private readonly mark = scopePart(reticle());
   private readonly dot = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.03, 0.015), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-  /** What glows in the laser rifle: its energy cell and lens, and the vents when it gets hot. */
-  private readonly core = plasma();
+  /** What glows in the laser rifle: its energy cell, the lenses, the vents when it gets hot, a small lamp, and the bar of light. */
+  private readonly core = plasma(0, 0);
+  private readonly heart = plasma();
+  private readonly spent = plasma(0, 0);
+  private readonly status = new THREE.MeshBasicMaterial();
+  private readonly bar = chargeBar();
   private readonly vent = new THREE.MeshBasicMaterial();
   private readonly sparks = new Burst({ count: 90, color: new THREE.Color(7, 2.6, 0.6), size: [0.017, 0.006], life: 0.42, gravity: 4.5, glowing: true, opacity: 1 });
   private readonly steam = new Burst({ count: 36, color: new THREE.Color(0.34, 0.37, 0.38), size: [0.03, 0.17], life: 0.85, gravity: -0.35, glowing: false, opacity: 0.3, ragged: true });
   private readonly reload = new Reload();
-  /** The new power cell in your left hand, and the empty one that falls. */
-  private readonly cells = [ammunition(), ammunition()] as const;
-  private empties: Empty | null = null;
-  private fired = 0;
-  /** Seconds until the next reload. */
-  private due = Infinity;
-  private readonly leftHand: LeftHand = { hold: 1, pouch: 0, well: 0 };
-  /** Called at the two moments of a reload that you hear. */
-  reloading: (step: ReloadStep) => void = () => {};
+  private falling: Falling | null = null;
+  private had: Reload['magazine'] = 'gun';
+  private throughLens = false;
+  /** Called at the moments of a reload that you hear. */
+  reloading: (mark: Mark) => void = () => {};
 
   private readonly aim = new AimTurn(GUN.aimTime);
   private readonly recoil = new Kick(21);
@@ -173,7 +215,6 @@ export class Weapon {
     this.body.visible = false;
     this.body.add(this.sparks.points, this.steam.points);
     this.mount.add(this.body, this.hands.group);
-    this.hands.group.add(...this.cells.map(({ group }) => group));
     camera.add(this.mount);
     this.shots = new Shots(scene);
     this.casings = new Casings(scene);
@@ -185,8 +226,10 @@ export class Weapon {
       this.hands.load(assets, rest),
       ...WEAPON_KINDS.map(async (kind) => {
         const { scene: model } = await assets.model(`weapon/${kind}.glb`);
-        this.tools.set(kind, this.prepare(kind, model, weapons[kind]));
+        const tool = this.prepare(kind, model, weapons[kind]);
+        this.tools.set(kind, tool);
         this.body.add(model);
+        this.hands.group.add(tool.old);
       }),
     ]);
     this.show(this.shown);
@@ -201,23 +244,35 @@ export class Weapon {
       o.frustumCulled = false;
       if (name === 'screen') o.material = this.screen.material;
       else if (name === 'reticle') [o.material, o.renderOrder] = [this.mark, 2];
-      else if (name === 'laser_core') o.material = this.core;
+      else if (name === 'laser_core') o.material = o.name.startsWith('cell') || o.parent?.name === 'cell' ? this.core : this.heart;
+      else if (name === 'status') o.material = this.status;
+      else if (name === 'charge') [o.material, o.renderOrder] = [this.bar, 3];
       else if (name === 'laser_heat') o.material = this.vent;
       else if (name === 'sight_mark') [o.material, o.renderOrder] = [this.dot, 2];
       else if (name === 'scope_glass' || name === 'sight_glass') {
         const glass = new THREE.MeshStandardMaterial({ color: 0x7fd0ff, roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide });
         [o.material, o.renderOrder] = [name === 'scope_glass' ? scopePart(glass) : glass, 1];
-      } else weaponMaterial(material, name.startsWith('scope') ? 'scope' : 'metal', kind === 'pistol');
+      } else weaponMaterial(material, name.startsWith('scope') ? 'scope' : 'metal', kind === 'pistol' && !name.startsWith('part_'));
     });
     const at = (p: [number, number, number]) => new THREE.Vector3(...p);
     const grip = (hand: Pick<SavedWeapon, 'wrist' | 'fingers'>) => ({
       wrist: new Place(at(hand.wrist.at), new THREE.Quaternion(...hand.wrist.turn)),
       fingers: Object.fromEntries(Object.entries(hand.fingers).map(([name, turn]) => [name, new THREE.Quaternion(...turn)])),
     });
+    const magazine = model.getObjectByName(kind === 'blaster' ? 'cell' : 'magazine')!;
+    const old = magazine.clone();
+    old.visible = false;
+    this.spent.uniforms.uCharge!.value = 0.04;
+    old.traverse((o) => {
+      if (o instanceof THREE.Mesh && o.material === this.core) o.material = this.spent;
+    });
     return {
-      spec, model, ...grip(saved), left: grip(saved.left), well: at(saved.well),
+      spec, model, ...grip(saved), left: grip(saved.left), pull: at(saved.pull).normalize(), magazine, seat: magazine.position.clone(), old,
       tip: at(saved.muzzle), vents: at(saved.vents), sight: saved.sight,
-      slide: model.getObjectByName('slide') ?? null, trigger: model.getObjectByName('trigger') ?? null,
+      parts: Object.fromEntries(PARTS.flatMap((name) => {
+        const node = model.getObjectByName(name);
+        return node ? [[name, { node, at: node.position.clone() }]] : [];
+      })),
     };
   }
 
@@ -230,8 +285,8 @@ export class Weapon {
     return WEAPONS[this.shown];
   }
 
-  /** Names all fingers of the left hand, to open it when it holds nothing. */
-  private get openLeft(): Record<string, THREE.Quaternion> {
+  /** A closed left hand. How it holds other things is measured from here. */
+  private get fist(): Record<string, THREE.Quaternion> {
     return this.tools.get('sniper')!.left.fingers;
   }
 
@@ -263,15 +318,8 @@ export class Weapon {
     this.flip = new Spring(spec.recoil.beats, spec.recoil.calm);
     this.twist = new Spring(spec.recoil.beats * 1.2, spec.recoil.calm * 0.8);
     weaponLook.uScopeAt.value.set(this.tool.sight.height, this.tool.sight.back);
-    for (const { cell, magazine, glow } of this.cells) {
-      cell.visible = !spec.magazine;
-      magazine.visible = spec.magazine;
-      glow.color.setRGB(...(spec.shot.colour as [number, number, number])).multiplyScalar(0.03);
-    }
-    // You never draw an empty gun.
-    this.fired = 0;
-    this.due = Infinity;
-    this.reload.reset();
+    this.reload.update(kind, null);
+    this.endFall();
     this.recoil.reset();
   }
 
@@ -342,7 +390,6 @@ export class Weapon {
 
   /** Fires at a point in the world. Nothing here ever waits for an animation. `land` is called when a piece of the shot arrives, counted from 0. */
   fire(target: THREE.Vector3, final: boolean, land: (piece: number, at: THREE.Vector3) => void): void {
-    this.reload.hurry();
     this.turnTo(target);
     this.shoot(this.spec, target, final, land);
   }
@@ -356,7 +403,7 @@ export class Weapon {
     this.side = -this.side;
   }
 
-  private shoot({ recoil, shot, heat, reload, magazine }: WeaponSpec, target: THREE.Vector3, final: boolean, land: (piece: number, at: THREE.Vector3) => void): void {
+  private shoot({ recoil, shot, heat, brass }: WeaponSpec, target: THREE.Vector3, final: boolean, land: (piece: number, at: THREE.Vector3) => void): void {
     this.recoil.hit(final ? 1.9 : 1);
     this.flip.push(recoil.rise * (final ? recoil.final : 1));
     this.twist.push(recoil.twist * (final ? recoil.final * 0.8 : 1) * this.side);
@@ -364,10 +411,8 @@ export class Weapon {
     this.flash.hit(final ? 1.6 : 1);
     this.heat = Math.min(1, this.heat + heat);
     this.shots.fire(this.muzzleAt(spot), target, final, shot, land);
-    if (magazine) this.casings.eject(this.ventsAt(spot), this.camera.getWorldQuaternion(turn));
-    this.fired++;
+    if (brass) this.casings.eject(this.ventsAt(spot), this.camera.getWorldQuaternion(turn));
     if (!final) return;
-    if (this.fired >= reload.shots && !this.reload.busy) this.due = 0.16;
     this.venting = 0.55;
     this.steam.emit(this.tool.vents, out.set(-0.05, 0.28, 0.02), 9, 0.07);
   }
@@ -384,10 +429,10 @@ export class Weapon {
   update(input: WeaponInput, dt: number): void {
     this.time += dt;
     this.change(dt);
+    this.updateReload(input);
     if (this.fallen) this.fall(this.fallen, dt);
     else this.updatePose(input, dt);
-    this.updateReload(input, dt);
-    this.updateParts(dt);
+    this.updateParts(input, dt);
     this.moveHands(input, dt);
     this.updateLook(input, dt);
     this.sparks.update(dt, input.pixelsPerMetre);
@@ -408,34 +453,29 @@ export class Weapon {
     }
   }
 
-  /** Comes right after a finished word, once enough shots are fired. Not with your eye at the sight. */
-  private updateReload({ scope }: WeaponInput, dt: number): void {
-    const { spec, reload } = this;
-    if (this.fallen) return;
-    this.due -= dt;
-    if (this.due <= 0 && scope < 0.05 && this.raised === 1) {
-      this.due = Infinity;
-      reload.begin(spec.reload.seconds);
-      // The next word is already on its way.
-      if (this.hurry > 0.6) reload.hurry();
+  /** Keeps pace with the magazine in the rules. Whatever is still on its way when you draw another gun starts anew. */
+  private updateReload({ reload }: WeaponInput): void {
+    const busy = reload !== null && !this.fallen && this.wanted === null;
+    for (const mark of this.reload.update(this.shown, busy ? reload : null)) {
+      if (mark === 'in') {
+        // The push goes through both hands.
+        this.jolt.hit(this.shown === 'sniper' ? 1 : 0.7);
+        this.recoil.hit(0.3);
+      } else if (mark === 'release') this.jolt.hit(0.25);
+      else if (mark === 'back' || mark === 'forward') this.jolt.hit(0.55);
+      if (mark === 'back') this.casings.eject(this.tool.parts.bolt!.node.getWorldPosition(spot), this.camera.getWorldQuaternion(turn));
+      if (mark === 'out' && this.shown === 'blaster') {
+        // All the heat escapes at once.
+        this.heat = 1;
+        this.steam.emit(this.tool.vents, out.set(-0.1, 0.5, 0.05), 26, 0.16);
+      }
+      this.reloading(mark);
     }
-    const step = reload.update(dt);
-    if (step === 'out') {
-      const at = this.wellAt(new THREE.Vector3());
-      this.empties = { time: 0, at, speed: new THREE.Vector3(-0.35, 0.25, 0.1) };
-    } else if (step === 'in') {
-      this.fired = 0;
-      // The push goes through both hands.
-      this.jolt.hit(0.8);
-      this.recoil.hit(0.35);
-    }
-    if (step) this.reloading(step);
   }
 
-  /** Where the power cell goes in, in the coordinates of the hands. */
-  private wellAt(out: THREE.Vector3): THREE.Vector3 {
-    const { body, tool, spec } = this;
-    return out.copy(tool.well).applyQuaternion(body.quaternion).addScaledVector(body.position, 1 / spec.size);
+  /** The gun leaves your eye for a reload, and comes back when the last part is done. */
+  get lowered(): boolean {
+    return this.reload.lowered;
   }
 
   /** Where a shot leaves the gun, in the world. */
@@ -483,7 +523,6 @@ export class Weapon {
     const { rest } = this;
     const [x, y, z] = spec.hip;
     const { recoil, sight, pivot } = spec;
-    const { tilt } = this.reload;
     const kick = this.recoil.update(dt);
     const flip = this.flip.update(0, dt);
     const twist = this.twist.update(0, dt);
@@ -509,13 +548,18 @@ export class Weapon {
       -drift * 3.2 * hip + roll * 0.55 + jolt * 0.05 * this.side + tucked * 0.16 * hip + between * 0.16,
       'YXZ',
     );
-    if (tilt > 0) {
-      const { at, tilt: [up, left, over] } = spec.reload;
-      rest.at.addScaledVector(out.set(...at), tilt * hip);
-      angles.x += up * tilt * hip;
-      angles.y += left * tilt * hip;
-      angles.z += over * tilt * hip;
+    if (input.aside > 0) {
+      const by = input.aside * hip;
+      rest.at.x += 0.035 * by;
+      rest.at.y -= 0.055 * by;
+      angles.x -= 0.1 * by;
+      angles.y -= 0.12 * by;
     }
+    const { at: moved, turn: turned_ } = this.reload;
+    rest.at.addScaledVector(out.set(...moved), hip);
+    angles.x += turned_[0] * hip;
+    angles.y += turned_[1] * hip;
+    angles.z += turned_[2] * hip;
     rest.turn.setFromEuler(angles);
     // The stock stays at your shoulder. Everything in front of it swings.
     out.set(...pivot).multiplyScalar(size * hip);
@@ -534,7 +578,7 @@ export class Weapon {
     this.body.position.copy(this.pose.at);
     this.body.quaternion.copy(this.pose.turn);
     const { enlarge } = spec.sight;
-    const lens = 1 + (input.zoom * enlarge - 1) * scope;
+    const lens = (1 + (input.zoom * enlarge - 1) * scope) * (1 + (input.closer - 1) * hip);
     this.mount.scale.set(lens, lens, 1);
     this.mark.opacity = !spec.lens ? 0 : smooth(0.8, 1, scope);
     this.dot.opacity = 0.35 + 0.65 * scope;
@@ -555,15 +599,29 @@ export class Weapon {
     };
   }
 
-  private updateParts(dt: number): void {
+  private updateParts({ scope }: WeaponInput, dt: number): void {
     this.heat = Math.max(0, this.heat - GUN.coolPerSecond * dt);
     this.venting = Math.max(0, this.venting - dt);
     const pull = Math.min(1.2, this.pull.update(dt));
     const slide = Math.min(1.15, this.slide.update(dt));
-    const { tool } = this;
-    if (tool.trigger) tool.trigger.rotation.x = -pull * 0.22;
-    if (tool.slide) tool.slide.position.z = slide * 0.024;
-    this.hands.curl(tool.fingers, this.fallen ? 1 : 0, 0.16 * (1 - pull));
+    const { tool, reload, reload: { script } } = this;
+    const { trigger, slide: top, catch: latch, bolt, lid, eject, reset, focus, focus2 } = tool.parts;
+    if (trigger) trigger.node.rotation.x = -pull * 0.22;
+    if (top) top.node.position.z = slide * 0.024;
+    this.throughLens = this.spec.lens && scope > 0.7;
+    if (latch) latch.node.rotation.x = 0.5 * reload.now(HOLDS_CATCH);
+    if (bolt) {
+      bolt.node.visible = !this.throughLens;
+      bolt.node.position.z = bolt.at.z + reload.now(script.pull);
+      bolt.node.rotation.z = -1.1 * reload.now(script.lift);
+    }
+    if (lid) lid.node.rotation.z = -1.7 * reload.now(script.lid);
+    if (eject) eject.node.position.x = eject.at.x + 0.0032 * reload.now(script.press);
+    if (reset) reset.node.position.x = reset.at.x + 0.005 * reload.now(script.tap);
+    const glide = reload.now(script.lenses);
+    if (focus) focus.node.position.z = focus.at.z - 0.017 * glide;
+    if (focus2) focus2.node.position.z = focus2.at.z + 0.011 * glide;
+    this.hands.curl(tool.fingers, this.fallen ? { all: 1 } : { point: 0.16 * (1 - pull), thumb: reload.now(script.thumb) });
   }
 
   private moveHands(input: WeaponInput, dt: number): void {
@@ -584,75 +642,131 @@ export class Weapon {
   }
 
   /** Where a wrist is on the gun. While you aim, `share` 1, it hangs lower. */
-  private lowerWrist({ at, turn: held }: Place, share: number): void {
+  private lowerWrist({ at, turn: held }: Place, share: number, into = goal): void {
     turn.setFromAxisAngle(RIGHT, WRISTS.drop * share);
-    goal.at.copy(at).applyQuaternion(turn);
-    goal.at.y -= WRISTS.low * share;
-    goal.turn.copy(held).premultiply(turn);
+    into.at.copy(at).applyQuaternion(turn);
+    into.at.y -= WRISTS.low * share;
+    into.turn.copy(held).premultiply(turn);
   }
 
-  /** The left hand carries the front of the gun. For a reload it goes to your belt and to the opening for the cell. */
-  private holdWithLeft({ wrist, fingers }: Tool['left'], spec: WeaponSpec, sink: number, lower: number, dt: number): void {
-    const { hands, body, reload, leftHand } = this;
+  /** The left hand carries the front of the gun, and does all the work of a reload. */
+  private holdWithLeft(left: Tool['left'], spec: WeaponSpec, sink: number, lower: number, dt: number): void {
+    const { hands, reload: { hand } } = this;
     const near = 1 / spec.size;
-    reload.leftHand(leftHand);
-    // Drawing a gun, the right hand comes first and the left one takes hold of it on the way up.
-    const joined = smooth(0.3, 0.9, this.raised);
-    // The gun slides back through this hand a little before the arm stops it.
-    this.lowerWrist(wrist, wrist.at.length() < 0.16 ? lower : 0);
-    goal.at.z -= this.recoil.value * 0.012;
-    goal.at.applyQuaternion(body.quaternion).addScaledVector(body.position, near);
-    goal.turn.premultiply(body.quaternion);
-
-    // Open side up, at the belt.
-    hands.facing('l', from.set(0.25, 0.1, -1), to.set(0.5, 1, 0), past.turn);
-    past.at.copy(BELT).multiplyScalar(near);
-    const { palm, fingers: ahead } = spec.reload;
-    from.set(...ahead).normalize();
-    to.set(...palm).normalize();
-    hands.facing('l', from, to, cellPlace.turn);
-    // It stops outside the opening, then pushes.
-    cellPlace.at.copy(this.tool.well).addScaledVector(from, -IN_HAND.along).addScaledVector(to, -IN_HAND.out - 0.055 * (1 - reload.pushed));
-    cellPlace.at.applyQuaternion(body.quaternion).addScaledVector(body.position, near);
-    cellPlace.turn.premultiply(body.quaternion);
-
-    const gone = (1 - leftHand.hold) * joined + (1 - joined);
-    if (gone > 0) {
-      past.towards(cellPlace, leftHand.well / Math.max(1e-4, leftHand.well + leftHand.pouch));
-      goal.towards(past, gone);
+    this.bendFingers(hand.from, 1);
+    if (hand.share > 0) this.bendFingers(hand.to, hand.share);
+    this.reachFor(hand.from, left, near, lower, goal);
+    if (hand.share > 0) {
+      goal.towards(this.reachFor(hand.to, left, near, lower, past), hand.share);
+      goal.at.addScaledVector(out.set(...hand.arc), Math.sin(Math.PI * hand.share) * near);
     }
+    // Drawing a gun, the right hand comes first and the left one takes hold of it on the way up.
+    const apart = 1 - smooth(0.3, 0.9, this.raised);
+    if (apart > 0) goal.towards(this.reachFor('belt', left, near, lower, past), apart);
     hands.show('l', true);
     hands.reach('l', goal, out.copy(SHOULDER.l).addScaledVector(SINK, sink).multiplyScalar(near), ELBOW.l);
-    hands.curl(fingers, 0.4 * Math.min(1, gone * 1.6), 0);
-    this.moveCells(goal, spec, dt);
+    this.moveMagazine(goal, near, dt);
   }
 
-  private moveCells(wrist: Place, { reload: { palm, fingers } }: WeaponSpec, dt: number): void {
-    const [fresh, empty] = this.cells;
-    fresh.group.visible = this.reload.carries;
-    if (fresh.group.visible) {
-      // It lies in the hand the way it will lie in the gun.
-      this.hands.facing('l', from.set(...fingers).normalize(), to.set(...palm).normalize(), turn);
-      turn.invert().premultiply(wrist.turn);
-      fresh.group.quaternion.copy(turn).multiply(lying.setFromUnitVectors(UP, to));
-      fresh.group.position.copy(from).multiplyScalar(IN_HAND.along).addScaledVector(to, IN_HAND.out).applyQuaternion(turn).add(wrist.at);
+  private bendFingers(station: Station, share: number): void {
+    if (station === 'hold') this.hands.curl(this.tool.left.fingers, {}, share);
+    else this.hands.curl(this.fist, station === 'belt' ? EMPTY_HAND : GRIPS[this.shown][station]!.curl, share);
+  }
+
+  /** Where the left wrist has to be for this. `near` makes up for the size of the gun. */
+  private reachFor(station: Station, { wrist }: Tool['left'], near: number, lower: number, into: Place): Place {
+    const { hands, body, tool, reload } = this;
+    if (station === 'belt') {
+      // Open side up.
+      hands.facing('l', from.set(0.25, 0.1, -1), to.set(0.5, 1, 0), into.turn);
+      into.at.copy(BELT).multiplyScalar(near);
+      return into;
     }
-    const { empties } = this;
-    empty.group.visible = empties !== null;
-    if (!empties) return;
-    empties.time += dt;
-    empties.speed.y -= 9.8 * dt;
-    empties.at.addScaledVector(empties.speed, dt);
-    empty.group.position.copy(empties.at);
-    empty.group.rotation.set(empties.time * 9, empties.time * 4, 1.4);
-    if (empties.time > 0.6) this.empties = null;
+    if (station === 'hold') {
+      // The gun slides back through this hand a little before the arm stops it.
+      this.lowerWrist(wrist, wrist.at.length() < 0.16 ? lower : 0, into);
+      into.at.z -= this.recoil.value * 0.012;
+    } else {
+      this.grasp(station, into);
+      if (station === 'magazine') into.at.add(tool.seat).addScaledVector(tool.pull, reload.now(reload.script.out));
+      else if (station === 'bolt') into.at.add(ballOf(tool.parts.bolt!.node));
+      else into.at.add(tool.parts[station]!.node.position).x -= reload.now(reload.script.away) + TOUCHES;
+    }
+    into.at.applyQuaternion(body.quaternion).addScaledVector(body.position, near);
+    into.turn.premultiply(body.quaternion);
+    return into;
+  }
+
+  /** The wrist seen from what it holds. */
+  private grasp(station: 'magazine' | 'bolt' | 'eject' | 'reset', into: Place): void {
+    const { fingers, palm, along = 0, out: away = 0, shift = [0, 0, 0] } = GRIPS[this.shown][station]!;
+    from.set(...fingers).normalize();
+    to.set(...palm);
+    to.addScaledVector(from, -to.dot(from)).normalize();
+    this.hands.facing('l', from, to, into.turn);
+    into.at.set(...shift);
+    if (station === 'eject' || station === 'reset') into.at.sub(this.hands.fingertip(tipAt).applyQuaternion(into.turn));
+    else into.at.addScaledVector(from, -along).addScaledVector(to, -away);
+  }
+
+  /** The magazine is in the gun, in your hand, or falls. */
+  private moveMagazine(wrist: Place, near: number, dt: number): void {
+    const { tool, body, reload } = this;
+    const { magazine, old, seat, pull } = tool;
+    const now = reload.magazine;
+    if (now === 'gone' && this.had !== 'gone') {
+      const { flies, spins } = reload.script;
+      if (this.had === 'hand') this.inHand(wrist, old);
+      else {
+        old.position.copy(seat).applyQuaternion(body.quaternion).addScaledVector(body.position, near);
+        old.quaternion.copy(body.quaternion);
+      }
+      this.falling = { time: 0, speed: new THREE.Vector3(...flies).addScaledVector(out.copy(pull).applyQuaternion(body.quaternion), 0.35), spin: spins };
+      old.visible = true;
+    }
+    this.had = now;
+    // Through the lens you see nothing of what hangs below it.
+    magazine.visible = now !== 'gone' && !this.throughLens;
+    if (now === 'gun') {
+      magazine.position.copy(seat);
+      magazine.quaternion.identity();
+    } else if (now === 'hand') {
+      this.inHand(wrist, magazine);
+      // Everything on the gun is measured from the gun.
+      turn.copy(body.quaternion).invert();
+      magazine.position.addScaledVector(body.position, -near).applyQuaternion(turn);
+      magazine.quaternion.premultiply(turn);
+    }
+    const { falling } = this;
+    if (!falling) return;
+    falling.time += dt;
+    falling.speed.y -= 9.8 * dt;
+    old.position.addScaledVector(falling.speed, dt * near);
+    // It leaves the gun straight, then begins to tumble.
+    const spin = Math.min(1, falling.time / 0.18) * dt;
+    old.quaternion.premultiply(turn.setFromEuler(angles.set(falling.spin[0] * spin, falling.spin[1] * spin, falling.spin[2] * spin, 'XYZ')));
+    if (falling.time > FALLS) this.endFall();
+  }
+
+  private endFall(): void {
+    this.falling = null;
+    this.had = 'gun';
+    for (const { old } of this.tools.values()) old.visible = false;
+  }
+
+  /** Puts something where a magazine lies in your left hand. */
+  private inHand(wrist: Place, thing: THREE.Object3D): THREE.Object3D {
+    this.grasp('magazine', held);
+    held.turn.invert();
+    thing.quaternion.copy(wrist.turn).multiply(held.turn);
+    thing.position.copy(held.at).negate().applyQuaternion(thing.quaternion).add(wrist.at);
+    return thing;
   }
 
   /** Both hands go up in front of you, then drop out of sight. */
   private defend({ defend }: WeaponInput, time: number): void {
     const { hands } = this;
-    for (const { group } of this.cells) group.visible = false;
-    hands.curl(this.openLeft, 1, 0);
+    hands.curl(this.fist, { all: 1 });
     hands.group.scale.setScalar(1);
     hands.group.visible = defend > 0.02;
     const up = smooth(0, 0.38, time);
@@ -671,12 +785,22 @@ export class Weapon {
     const flash = this.flash.update(dt) * (input.gentle ? 0.15 : 1);
     weaponLook.uFlash.value.setRGB(...(spec.shot.colour as [number, number, number])).multiplyScalar(flash * 0.09);
     if (this.shown === 'blaster') {
-      // The cell flares up with every shot and is dark while it is changed. The steel glows from dull red to orange.
-      const charge = this.reload.busy ? 0.06 : 1;
-      this.core.uniforms.uTime!.value = this.time;
-      this.core.uniforms.uCharge!.value = charge * (0.8 + 0.08 * Math.sin(this.time * 5.3) + 1.4 * flash);
+      // The cell flares up with every shot, burns down with every round, and is dark once it is empty.
+      const { reload, reload: { script, time } } = this;
+      const { loaded } = input;
+      const charge = time === null ? loaded : reload.now(script.charge);
+      const cell = time === null ? 0.3 + 0.7 * loaded : time < script.fresh ? 0.05 : 1;
+      const beats = 1 + 0.1 * Math.sin(this.time * 5.3);
+      this.core.uniforms.uTime!.value = this.heart.uniforms.uTime!.value = this.bar.uniforms.uTime!.value = this.time;
+      this.core.uniforms.uCharge!.value = cell * 0.8 * beats + 1.4 * flash;
+      this.heart.uniforms.uCharge!.value = (0.05 + 0.75 * charge) * beats + 1.4 * flash + 1.2 * Math.abs(reload.now(script.lenses));
+      this.bar.uniforms.uCharge!.value = charge;
+      // Red without a cell, yellow while the new one is being locked, then green.
+      const locked = time === null ? 1 : time - script.marks[2]![0];
+      const lamp = locked >= 0.14 ? GREEN : locked >= 0 ? YELLOW : time! < script.marks[0]![0] ? GREEN : RED;
+      this.status.color.copy(lamp);
       const hot = smooth(0.12, 1, this.heat);
-      this.vent.color.setRGB(0.012 + 4.2 * hot, 0.01 + 0.95 * hot ** 2.2, 0.01 + 0.1 * hot ** 3);
+      this.vent.color.setRGB(0.012 + 2.1 * hot, 0.01 + 0.34 * hot ** 2.2, 0.01 + 0.015 * hot ** 3);
     }
     // A little in front of the muzzle, seen from the eye.
     from.copy(this.tool.tip);
@@ -686,39 +810,24 @@ export class Weapon {
     this.filth += (input.strikes / STRIKES.max - this.filth) * (1 - Math.exp(-dt * 3));
     weaponLook.uDirt.value = Math.min(1, 0.22 + this.filth * 0.66);
     weaponLook.uBlood.value = this.filth * shared.uGore.value;
-    this.screen.show(input.word, input.typed, COMBO_COLOURS[input.combo - 1]!, this.errorFor > 0);
+    this.screen.show(input.word, input.typed, COMBO_COLOURS[input.combo - 1]!, this.errorFor > 0, this.reload.time === null ? 'READY' : 'RELOAD');
   }
 }
 
-/**
- * What a gun is loaded with. A power cell is a small steel box with a glowing window, a magazine is a long one with
- * brass at the top. Both stand on their end (y), which goes into the gun.
- */
-function ammunition(): { group: THREE.Group; cell: THREE.Group; magazine: THREE.Group; glow: THREE.MeshBasicMaterial } {
-  const steel = new THREE.MeshStandardMaterial({ color: 0x3a4044, metalness: 0.85, roughness: 0.42 });
-  const brass = new THREE.MeshStandardMaterial({ color: 0xc8913c, metalness: 0.55, roughness: 0.32 });
-  const glow = new THREE.MeshBasicMaterial();
-  const stack = (...boxes: readonly (readonly [w: number, h: number, d: number, y: number, THREE.Material])[]) => {
-    const whole = new THREE.Group();
-    for (const [w, h, d, y, material] of boxes) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
-      mesh.position.y = y;
-      mesh.frustumCulled = false;
-      whole.add(mesh);
-    }
-    return whole;
-  };
-  const cell = stack([0.022, 0.05, 0.036, 0, steel], [0.0235, 0.018, 0.024, 0.004, glow], [0.017, 0.008, 0.03, 0.029, steel], [0.025, 0.006, 0.039, -0.024, steel]);
-  const magazine = stack([0.019, 0.092, 0.03, -0.012, steel], [0.0095, 0.008, 0.024, 0.037, brass], [0.024, 0.008, 0.036, -0.06, steel]);
-  const group = new THREE.Group();
-  group.add(cell, magazine);
-  group.visible = false;
-  return { group, cell, magazine, glow };
-}
+/** The ball at the end of the bolt, which is turned up to pull it. Must match tools/arsenal.py. */
+const BALL = new THREE.Vector3(-1, -0.62, 0).normalize().multiplyScalar(0.0358);
+const ballOf = (bolt: THREE.Object3D): THREE.Vector3 => ball.copy(BALL).applyQuaternion(bolt.quaternion).add(bolt.position);
+/** How far a switch stands out from its middle. */
+const TOUCHES = 0.007;
+/** The catch of the box magazine is pushed while your hand closes around it. */
+const HOLDS_CATCH = [[0.44, 0], [0.53, 1], [0.66, 1], [0.76, 0], [1.52, 0], [1.57, 0.8], [1.61, 0]] as const;
+const GREEN = new THREE.Color(0.01, 0.95, 0.12);
+const YELLOW = new THREE.Color(1.3, 0.42, 0.005);
+const RED = new THREE.Color(1.3, 0.01, 0.005);
 
-const UP = new THREE.Vector3(0, 1, 0);
-const cellPlace = new Place();
-const lying = new THREE.Quaternion();
+const ball = new THREE.Vector3();
+const tipAt = new THREE.Vector3();
+const held = new Place();
 const RIGHT = new THREE.Vector3(1, 0, 0);
 const spot = new THREE.Vector3();
 const out = new THREE.Vector3();

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { tidy } from '../src/config/settings';
+import { bringUpToDate, tidy } from '../src/config/settings';
 import { MASTERS, PLATFORM, SPAWN } from '../src/config/tuning';
 import { Arrivals } from '../src/core/arrivals';
 import { makeZombie, type Zombie } from '../src/core/simulation';
 import { letters, passing } from '../src/ui/flaps';
 import { step } from '../src/ui/menuKeys';
-import { lightAt, shineOn } from '../src/ui/tunnel';
+import { ARRIVES, Ride, lightAt, shineOn } from '../src/ui/ride';
 import { LightShow } from '../src/world/lightShow';
 import { TitleShow } from '../src/world/titleShow';
 
@@ -55,6 +55,40 @@ describe('the loading tunnel', () => {
   it('lights what is in front of the train, and not what is behind it', () => {
     expect(shineOn(30, 20)).toBe(0);
     expect(shineOn(19, 20)).toBeGreaterThan(shineOn(5, 20));
+  });
+  it('rides on at the same pace, however unevenly loading goes', () => {
+    const [stuck, quick] = [new Ride(), new Ride()];
+    for (let i = 0; i < 300; i++) {
+      quick.progress(i / 300);
+      for (const ride of [stuck, quick]) ride.update(1 / 60);
+    }
+    expect(stuck.travelled).toBeCloseTo(quick.travelled);
+    expect(stuck.travelled).toBeGreaterThan(15);
+    // For those who don't like movement it goes much slower.
+    const calm = new Ride(true);
+    for (let i = 0; i < 300; i++) calm.update(1 / 60);
+    expect(calm.travelled).toBeLessThan(stuck.travelled / 4);
+  });
+  it('has a line that never jumps, never goes back and is only full at the end', () => {
+    const ride = new Ride();
+    let before = 0;
+    const step = (most: number) => {
+      ride.update(1 / 60);
+      expect(ride.filled).toBeGreaterThan(before);
+      expect(ride.filled - before).toBeLessThan(most);
+      before = ride.filled;
+    };
+    for (const done of [0.1, 0.6, 0.5, 0.61]) {
+      ride.progress(done);
+      for (let i = 0; i < 90; i++) step(0.03);
+    }
+    expect(ride.filled).toBeGreaterThan(0.58);
+    expect(ride.filled).toBeLessThan(0.7);
+    expect(ride.arrived).toBe(0);
+    ride.arrive();
+    for (let t = 0; t < ARRIVES; t += 1 / 60) ride.update(1 / 60);
+    expect(ride.arrived).toBeCloseTo(1, 1);
+    expect(ride.filled).toBeGreaterThan(0.99);
   });
 });
 
@@ -118,6 +152,12 @@ describe('less flashing', () => {
 });
 
 describe('new settings', () => {
+  it('start with automatic graphics once, and keep what you choose after that', () => {
+    expect(bringUpToDate({ quality: 'low', music: 0.2 })).toEqual({ quality: 'auto', music: 0.2 });
+    expect(bringUpToDate({ quality: 'low', revision: 2 })).toMatchObject({ quality: 'low' });
+    expect(bringUpToDate(null)).toBeNull();
+  });
+
   it('have sensible values for players from before', () => {
     const old = tidy({ difficulty: 'hard', volume: 0.3 }, false);
     expect(old).toMatchObject({ difficulty: 'hard', volume: 0.3, ambience: 0.6, lessFlashing: false });
@@ -128,18 +168,16 @@ describe('new settings', () => {
 describe('before a master', () => {
   it('falls silent once, a moment before it steps out', () => {
     const arrivals = new Arrivals(() => 0.5, 'normal', () => true);
+    arrivals.begin(3);
     const zombies: Zombie[] = [];
-    const now = { kills: MASTERS.first[0]!, tier: 2, zombies };
     let [hushedAt, hushes, cameAt] = [NaN, 0, NaN];
-    for (let t = 0; t < 30 && Number.isNaN(cameAt); t += 1 / 60) {
-      const kind = arrivals.next(1 / 60, now);
+    for (let t = 0; t < 200 && Number.isNaN(cameAt); t += 1 / 60) {
+      const kind = arrivals.next(1 / 60, zombies);
       if (arrivals.hushed) (hushes++, (hushedAt = t));
-      if (kind) {
-        expect(kind).toBe('conductor');
-        cameAt = t;
-        zombies.push(makeZombie({ id: 1, kind }));
-        arrivals.arrived(zombies[0]!, now);
-      }
+      if (!kind) continue;
+      if (kind === 'conductor') cameAt = t;
+      // Everyone before it dies at once.
+      arrivals.arrived(makeZombie({ id: 1, kind }));
     }
     expect(hushes).toBe(1);
     expect(cameAt - hushedAt).toBeCloseTo(MASTERS.hush, 1);

@@ -28,6 +28,8 @@ export class Aim {
   /** What aiming and recoil add to the direction of the view. */
   readonly view: Direction = { yaw: 0, pitch: 0 };
   scoped = false;
+  /** The gun has to leave your eye for a moment. It comes back by itself. */
+  lowered = false;
   /** What the weapon in your hand does to your view: how hard it kicks, and the height of what you see through its sight. */
   readonly handling = { kick: 1, focus: AIM.scopeFov as number };
   /** 0 gun at the hip, 1 eye at the scope. */
@@ -72,7 +74,7 @@ export class Aim {
   }
 
   update({ halfWidth, halfHeight, target, calm }: AimInput, dt: number): void {
-    this.raising = limit(this.raising + (this.scoped ? dt : -dt) / AIM.scopeTime, 1);
+    this.raising = limit(this.raising + (this.scoped && !this.lowered ? dt : -dt) / AIM.scopeTime, 1);
     if (this.raising < 0) this.raising = 0;
     this.scope = smooth(0, 1, this.raising);
     // Another weapon has another sight. The picture glides from one to the other.
@@ -125,7 +127,7 @@ export class Aim {
 
   /** Start of a run. The mouse stays where it is. */
   reset(): void {
-    this.scoped = false;
+    this.scoped = this.lowered = false;
     this.scope = this.raising = this.still = 0;
     this.climb.yaw = this.climb.pitch = this.drawn.yaw = this.drawn.pitch = 0;
     this.punch.reset();

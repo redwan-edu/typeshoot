@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { LANES, PILLARS } from '../src/config/tuning';
-import { QUALITY, QUALITY_LEVELS, QualityGuard } from '../src/config/quality';
+import { QUALITY, QUALITY_LEVELS, QualityPilot, type Choice, type Quality } from '../src/config/quality';
 import { LightShow } from '../src/world/lightShow';
 import { SURFACES } from '../src/world/materials';
 
@@ -96,20 +96,67 @@ describe('quality', () => {
     expect(high!.lightBeams).toBe(true);
   });
 
-  it('steps down only after lasting slowness, and never below low', () => {
-    const guard = new QualityGuard();
-    const feed = (seconds: number, frame: number, level: 'low' | 'medium' = 'medium') => {
+  describe('graphics that suit the computer', () => {
+    /** Draws `seconds` of pictures. Returns every change that was made. */
+    const run = (pilot: QualityPilot, from: Choice, seconds: number, { frame, card, calm = true }: { frame: number; card: number | null; calm?: boolean }) => {
+      const changes: Choice[] = [];
+      let now = from;
       for (let t = 0; t < seconds; t += frame) {
-        const next = guard.check(level, frame);
-        if (next) return next;
+        const next = pilot.check(now, { seconds: frame, card, calm });
+        // Wide awake, it is twice as fast.
+        if (next === 'wake') pilot.woken(now.quality, card! / 2);
+        else if (next) changes.push((now = next));
       }
-      return null;
+      return changes;
     };
-    expect(feed(60, 1 / 60)).toBeNull();
-    expect(feed(2, 1 / 20)).toBeNull();
-    expect(feed(3, 1 / 60)).toBeNull();
-    expect(guard.check('medium', 5)).toBeNull();
-    expect(feed(10, 1 / 20)).toBe('low');
-    expect(feed(10, 1 / 20, 'low')).toBeNull();
+    const at = (quality: Quality, sharpness = 1): Choice => ({ quality, sharpness });
+
+    it('goes up while nobody plays, as long as the graphics card has time to spare', () => {
+      expect(run(new QualityPilot(), at('low'), 30, { frame: 1 / 60, card: 4 })).toEqual([at('medium'), at('high')]);
+      expect(run(new QualityPilot(), at('medium'), 30, { frame: 1 / 60, card: 12 })).toEqual([]);
+      // Never in the middle of a run, and never without knowing what it costs.
+      expect(run(new QualityPilot(), at('low'), 60, { frame: 1 / 60, card: 1, calm: false })).toEqual([]);
+      expect(run(new QualityPilot(), at('low'), 60, { frame: 1 / 60, card: null })).toEqual([]);
+    });
+
+    it('draws fewer pixels first when pictures come too slowly, and then goes down a level', () => {
+      expect(run(new QualityPilot(), at('medium'), 11, { frame: 1 / 30, card: 30, calm: false })).toEqual([at('medium', 0.86), at('medium', 0.74), at('low')]);
+      // Fewer pixels are of no use if it is the processor that is too slow.
+      expect(run(new QualityPilot(), at('medium'), 5, { frame: 1 / 30, card: 5, calm: false })).toEqual([at('low')]);
+      expect(run(new QualityPilot(), at('low', 0.74), 30, { frame: 1 / 20, card: 48 })).toEqual([]);
+    });
+
+    it('ignores pauses and short hiccups', () => {
+      const pilot = new QualityPilot();
+      expect(pilot.check(at('medium'), { seconds: 5, card: 5, calm: false })).toBeNull();
+      for (let i = 0; i < 10; i++) {
+        expect(run(pilot, at('medium'), 1, { frame: 1 / 25, card: 30, calm: false })).toEqual([]);
+        expect(run(pilot, at('medium'), 3, { frame: 1 / 60, card: 8, calm: false })).toEqual([]);
+      }
+    });
+
+    it('does not jump back and forth: what was too slow has to wait, longer every time', () => {
+      const pilot = new QualityPilot();
+      const waits: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        expect(run(pilot, at('medium'), 5, { frame: 1 / 30, card: 5, calm: false })).toEqual([at('low')]);
+        let waited = 0;
+        while (run(pilot, at('low'), 1, { frame: 1 / 60, card: 1 }).length === 0) waited++;
+        waits.push(waited);
+      }
+      expect(waits[0]).toBeGreaterThan(50);
+      expect(waits[1]).toBeGreaterThan(waits[0]! * 1.7);
+      expect(waits[2]).toBeGreaterThan(waits[1]! * 1.7);
+    });
+
+    it('remembers what was too much for this computer', () => {
+      expect(run(new QualityPilot('high'), at('low'), 60, { frame: 1 / 60, card: 1 })).toEqual([at('medium')]);
+    });
+
+    it('sharpens the picture again once there is time for it', () => {
+      const pilot = new QualityPilot();
+      expect(run(pilot, at('medium'), 3.2, { frame: 1 / 40, card: 24, calm: false })).toEqual([at('medium', 0.86)]);
+      expect(run(pilot, at('medium', 0.86), 200, { frame: 1 / 60, card: 7, calm: false })).toEqual([at('medium')]);
+    });
   });
 });

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Drawing } from '../world/preparing';
 
 /** Makes the air above the gun's vents waver, by bending a small copy of the finished picture. */
 export class HeatShimmer {
@@ -36,6 +37,10 @@ export class HeatShimmer {
     );
     this.quad.frustumCulled = false;
     this.scene.add(this.quad);
+  }
+
+  get drawing(): Drawing {
+    return { what: this.quad, camera: this.camera, scene: this.scene };
   }
 
   /** `centre` is in window coordinates from -1 to 1. `size` is a share of the window's height. */

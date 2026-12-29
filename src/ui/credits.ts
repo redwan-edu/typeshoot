@@ -42,6 +42,13 @@ export const CREDITS: readonly { readonly title: string; readonly licence: strin
     items: [{ work: 'Surfaces and props', by: 'the artists of Poly Haven', from: 'https://polyhaven.com' }],
   },
   {
+    title: 'Music', licence: 'CC0', terms: 'https://creativecommons.org/publicdomain/zero/1.0/',
+    items: [
+      { work: 'VSCO 2 Community Edition, recordings of an orchestra', by: 'Versilian Studios', from: 'https://github.com/sgossner/VSCO-2-CE' },
+      { work: 'Versilian Community Sample Library, gongs, glass and iron', by: 'Versilian Studios', from: 'https://github.com/sgossner/VCSL' },
+    ],
+  },
+  {
     title: 'Letters', licence: 'SIL Open Font License 1.1', terms: 'https://openfontlicense.org',
     items: [
       { work: 'Big Shoulders Stencil', by: 'the Big Shoulders project', from: 'https://fontsource.org/fonts/big-shoulders-stencil' },
@@ -80,7 +87,7 @@ export function showCredits(body: HTMLElement): void {
     frame.append(part);
   }
   const own = document.createElement('p');
-  own.textContent = 'All sounds and music are made by the game itself while you play.';
+  own.textContent = 'The music was composed for this game from these recordings. All other sounds are made by the game itself while you play.';
   frame.append(own);
   body.append(frame);
 }

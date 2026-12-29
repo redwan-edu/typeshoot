@@ -1,5 +1,6 @@
 export interface InputHandlers {
-  letter(letter: string): void;
+  /** `at` is the moment the key went down, in milliseconds. */
+  letter(letter: string, at: number): void;
   release(): void;
   pause(): void;
   confirm(): void;
@@ -72,7 +73,7 @@ export function listenToKeyboard(handlers: InputHandlers): { reset(): void } {
       return;
     }
     const letter = e.altKey ? /^Key([A-Z])$/.exec(e.code)?.[1] : /^[a-z]$/i.exec(e.key)?.[0];
-    if (letter) handlers.letter(letter.toLowerCase());
+    if (letter) handlers.letter(letter.toLowerCase(), e.timeStamp);
     else if (e.key === 'Backspace') handlers.release();
     else if (e.key === 'Escape') handlers.pause();
     // A focused button or link already handles Enter itself.

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { PLATFORM, ZOMBIES, type ZombieKind } from '../src/config/tuning';
+import { PLATFORM, SLOW, ZOMBIES, type ZombieKind } from '../src/config/tuning';
 import { deathOf } from '../src/zombies/deaths';
 import { fallOf } from '../src/zombies/falls';
 import { LoosePiece } from '../src/zombies/loosePiece';
@@ -25,17 +25,18 @@ describe('how each kind dies', () => {
       const names = beats.map(({ beat }) => beat);
       // Ash only for those who asked for it. The Conductor sinks into the water either way.
       expect(names.includes('ash')).toBe(gore === 'reduced' && kind !== 'conductor');
-      if (gore === 'reduced') expect(names).not.toContain('tears');
+      if (gore === 'reduced') expect(names).not.toContain('erupts');
     }
   });
 
-  it('tears The Hive apart one body at a time', () => {
-    const random = seeded(3);
-    const { beats, stands } = deathOf('hive', about(random), random, 'full');
-    const torn = beats.filter(({ beat }) => beat === 'tears');
-    expect(torn.map(({ body }) => body).sort()).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(new Set(torn.map(({ at }) => at)).size).toBe(6);
-    expect(torn.at(-1)!.at).toBeLessThan(stands);
+  it('makes The Hive swell and then burst, or cave in without blood for those who asked for it', () => {
+    const beats = (gore: 'full' | 'reduced') => deathOf('hive', about(seeded(3)), seeded(3), gore);
+    const { beats: bloody, stands } = beats('full');
+    expect(bloody.map(({ beat }) => beat)).toEqual(['swells', 'erupts']);
+    // It stays up until it bursts, and that takes long enough to see it coming.
+    expect(bloody[1]!.at).toBe(stands);
+    expect(stands / SLOW.hive.slowest).toBeGreaterThan(1.2);
+    expect(beats('reduced').beats.map(({ beat }) => beat)).toEqual(['caves', 'wave', 'ash']);
   });
 
   /** Falls that push the body in another way are different falls. */

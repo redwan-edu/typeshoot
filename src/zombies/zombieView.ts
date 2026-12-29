@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ZombieKind } from '../config/tuning';
-import type { Attack, Zombie } from '../core/simulation';
+import type { Attack, Glob, Zombie } from '../core/simulation';
 import { chooseHit, type HitPlace, type HitSpot } from './hitSpots';
 import type { Moves } from './moves';
 import type { Lands, LoosePiece } from './loosePiece';
@@ -34,6 +34,9 @@ const SMOULDERS = 8;
 /** Seconds it takes to turn to ash, and how far along it no longer casts a shadow. */
 const CRUMBLES = 2.6;
 const THIN = 0.4;
+
+/** Zombies farther away than this are drawn in any order. */
+const NEAR = 30;
 
 /** A zombie in the scene, plus the words on its foreheads and its burns. */
 export class ZombieView {
@@ -69,10 +72,10 @@ export class ZombieView {
   }
 
   /** `smoulder` is called for every spot that gives off smoke now. `cold` is 0 to 1. */
-  update(zombie: Zombie, attack: Attack | null, aim: THREE.Vector3, dt: number, light: Surroundings, eye: THREE.Vector3, cold: number, smoulder: (point: THREE.Vector3) => void, pile?: (x: number, z: number) => number): void {
+  update(zombie: Zombie, { attack, globs }: { readonly attack: Attack | null; readonly globs: readonly Glob[] }, aim: THREE.Vector3, dt: number, light: Surroundings, eye: THREE.Vector3, cold: number, smoulder: (point: THREE.Vector3) => void, pile?: (x: number, z: number) => number): void {
     const { puppet } = this;
     const { x, distance, height, facing, doing } = zombie;
-    puppet.update({ x, distance, height, facing, doing, eye, aim: attack?.zombieId === zombie.id ? aim : null, ...(pile && { pile }) }, dt);
+    puppet.update({ x, distance, height, facing, doing, eye, aim: attack?.zombieId === zombie.id ? aim : null, globs: globs.filter((g) => g.zombieId === zombie.id), ...(pile && { pile }) }, dt);
     puppet.body.look.uFrost.value = cold;
     this.show(dt, light, eye, x, distance, smoulder);
   }
@@ -113,7 +116,21 @@ export class ZombieView {
     }
     if (this.burning.some((burn) => burn.left <= 0)) this.burning.splice(0, this.burning.length, ...this.burning.filter((burn) => burn.left > 0));
     body.setDetail(Math.hypot(eye.x - x, eye.z + distance) + simpler);
+    this.nearestFirst(eye, Math.hypot(eye.x - x, eye.z + distance));
     light.probes.sample(x, distance, light.show.levels, body.look.uProbe.value);
+  }
+
+  /** Zombies hide each other, and The Hive's bodies do too. Drawn from the nearest to the farthest, most of what is hidden costs nothing. The station comes first: drawn after them it takes longer. */
+  private nearestFirst(eye: THREE.Vector3, away: number): void {
+    const { foreheads, body } = this.puppet;
+    for (const holder of body.root.children) holder.renderOrder = Math.min(NEAR, away);
+    if (foreheads.length < 2) return;
+    foreheads.forEach((at, i) => {
+      for (const part of ['head', 'body']) {
+        const piece = body.pieces.get(`${part}_${i + 1}`);
+        if (piece) piece.renderOrder = Math.min(NEAR, at.distanceTo(eye) + (part === 'body' ? 0.3 : 0));
+      }
+    });
   }
 
   /** Hit by something from `from`. Leaves a mark, makes the body flinch, and tells where it landed. The last letter goes for `head`. */
@@ -124,7 +141,8 @@ export class ZombieView {
     const roll = Math.random();
     const places: HitPlace[] = (['body', 'arm', 'leg', 'head'] as const).filter((p) => p !== this.lastPlace || p === 'body');
     const place = final ? 'head' : roll < 0.45 ? 'body' : (places[Math.floor(Math.random() * places.length)] ?? 'body');
-    const spots = final && puppet.foreheads.length > 1 ? this.spots.filter((s) => s.head === head) : this.spots;
+    // Of The Hive only the body whose word you type is hit.
+    const spots = puppet.foreheads.length > 1 ? this.spots.filter((s) => s.head === head) : this.spots;
     const hit = chooseHit(spots, body.whereIs, from, place, Math.random);
     if (!hit) {
       const middle = puppet.foreheads[head]!;
@@ -142,16 +160,21 @@ export class ZombieView {
     return { point: hit.point, out: hit.normal, armour };
   }
 
-  /** A part of the body comes off and flies away at `speed`. Returns null when it has no such part, or no longer. */
-  lose(piece: string, speed: THREE.Vector3, lands: Lands): LoosePiece | null {
+  /** Parts of the body come off together and fly away at `speed`. Returns null when it has no such parts, or no longer. */
+  lose(pieces: string | readonly string[], speed: THREE.Vector3, lands: Lands): LoosePiece | null {
     const { body } = this.puppet;
-    if (!body.pieces.has(piece) || this.lost.has(piece)) return null;
-    this.lost.add(piece);
-    this.spots = this.spots.filter((spot) => spot.piece !== piece);
-    const loose = this.puppet.tear(piece, speed, lands);
+    const [first, ...more] = [pieces].flat().filter((piece) => body.pieces.has(piece) && !this.lost.has(piece));
+    if (first === undefined) return null;
+    for (const piece of [first, ...more]) this.lost.add(piece);
+    this.spots = this.spots.filter((spot) => !this.lost.has(spot.piece));
+    const loose = this.puppet.tear([first, ...more], speed, lands);
     this.puppet.group.parent?.add(loose.group);
     this.loose.push(loose);
     return loose;
+  }
+
+  has(piece: string): boolean {
+    return this.puppet.body.pieces.has(piece) && !this.lost.has(piece);
   }
 
   /** A part breaks into pieces too small to see. */

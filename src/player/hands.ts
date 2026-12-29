@@ -27,6 +27,11 @@ export interface SavedPlace {
   turn: [number, number, number, number];
 }
 
+const FINGERS = ['thumb', 'point', 'middle', 'ring', 'pink'] as const;
+export type Finger = (typeof FINGERS)[number];
+/** How far each finger is open: 0 closed around what it holds, 1 straight. Below 0 it closes even further. `all` is for those not named. */
+export type Curl = { readonly [finger in Finger | 'all']?: number };
+
 const BONES = { l: ['L_arm_02', 'L_elbow_03', 'L_wrist_04'], r: ['R_arm_025', 'R_elbow_026', 'R_wrist_027'] } as const;
 
 export interface Reach {
@@ -117,7 +122,9 @@ export class Hands {
   /** Everything in it uses the axes of the camera. */
   readonly group = new THREE.Group();
   private arms: Record<Side, Arm> | null = null;
-  private readonly fingers = new Map<string, { bone: THREE.Object3D; open: THREE.Quaternion }>();
+  private readonly fingers = new Map<string, { bone: THREE.Object3D; open: THREE.Quaternion; of: Finger }>();
+  /** The last bone of the left index finger. */
+  private tip!: THREE.Object3D;
 
   async load({ model }: Assets, rest: Record<string, SavedPlace>): Promise<void> {
     const { scene } = await model('weapon/arms.glb');
@@ -135,7 +142,9 @@ export class Hands {
     }
     this.arms = { l: new Arm('l', root, rest, halves.l), r: new Arm('r', root, rest, halves.r) };
     root.traverse((bone) => {
-      if (/^[LR]_(thumb|point|middle|ring|pink)/.test(bone.name)) this.fingers.set(bone.name, { bone, open: bone.quaternion.clone() });
+      const of = FINGERS.find((finger) => bone.name.startsWith(finger, 2));
+      if (of) this.fingers.set(bone.name, { bone, open: bone.quaternion.clone(), of });
+      if (bone.name.startsWith('L_point3')) this.tip = bone;
     });
     this.group.add(scene);
   }
@@ -152,12 +161,21 @@ export class Hands {
     this.arms![side].mesh.visible = visible;
   }
 
-  /** `open` from 0, holding the weapon, to 1, an open hand. `trigger` does the same for the index finger alone. */
-  curl(grip: Record<string, THREE.Quaternion>, open: number, trigger: number): void {
-    for (const [name, turn] of Object.entries(grip)) {
+  /** Moves the fingers towards a grip, by this share. */
+  curl(grip: Record<string, THREE.Quaternion>, open: Curl = {}, share = 1): void {
+    for (const [name, closed] of Object.entries(grip)) {
       const finger = this.fingers.get(name)!;
-      finger.bone.quaternion.copy(turn).slerp(finger.open, name.startsWith('R_point') ? Math.max(open, trigger) : open);
+      goal.copy(finger.open).slerp(closed, 1 - (open[finger.of] ?? open.all ?? 0));
+      if (share < 1) finger.bone.quaternion.slerp(goal, share);
+      else finger.bone.quaternion.copy(goal);
     }
+  }
+
+  /** The end of your left index finger as it is bent now, seen from the wrist. */
+  fingertip(out: THREE.Vector3): THREE.Vector3 {
+    out.copy(this.tip.position).multiplyScalar(0.95);
+    for (let bone = this.tip; !bone.name.startsWith('L_wrist'); bone = bone.parent!) out.applyQuaternion(bone.quaternion).add(bone.position);
+    return out;
   }
 }
 
@@ -194,6 +212,7 @@ function frame(a: THREE.Vector3, b: THREE.Vector3): THREE.Quaternion {
 }
 
 const NONE = new THREE.Quaternion();
+const goal = new THREE.Quaternion();
 const outwards = new THREE.Vector3();
 const way = new THREE.Vector3();
 const upper = new THREE.Quaternion();

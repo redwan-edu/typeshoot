@@ -32,9 +32,13 @@ let dyingFor = 0;
 const customised = hasSettings();
 const settings = loadSettings();
 const chip = graphicsChip();
-const suited = rememberedQuality(chip);
-const view = new View(document.getElementById('view') as HTMLCanvasElement, settings.quality === 'auto' ? (suited ?? guessQuality(chip)) : settings.quality, suited === null);
-view.onQuality = (quality) => rememberQuality(chip, quality);
+const known = rememberedQuality(chip);
+const view = new View(document.getElementById('view') as HTMLCanvasElement, settings.quality === 'auto' ? (known.quality ?? guessQuality(chip)) : settings.quality, known.tooMuch);
+view.onComplete = () => {
+  // Whoever has opened a page in the meantime has changed their mind.
+  if (eager && machine.current === 'title' && !screens.pageOpen) machine.go('playing');
+};
+view.onQuality = (quality, tooMuch) => rememberQuality(chip, quality, tooMuch);
 const hud = new Hud();
 let filled = settings.fullScreen;
 const sync = new Sync({
@@ -93,12 +97,13 @@ document.documentElement.style.setProperty('--text', `${settings.textSize}`);
 
 const machine = new StateMachine((next, previous) => {
   if (next === 'playing' && previous !== 'paused') {
-    sim = new Simulation(Math.random, { difficulty: settings.difficulty, ready: (kind) => view.has(kind) });
+    sim = new Simulation(Math.random, { difficulty: settings.difficulty, ready: (kind) => view.has(kind), weapon: view.weapon.kind });
     sim.bodiesStay = settings.gore === 'full';
     dyingFor = 0;
     view.reset();
   }
   keyboard.reset();
+  view.idle = next !== 'playing' && next !== 'dying';
   if (next === 'results') {
     view.finishDying();
     best = recordScore(sim.difficulty, sim.score.points);
@@ -116,9 +121,10 @@ const machine = new StateMachine((next, previous) => {
 });
 
 const keyboard = listenToKeyboard({
-  letter: (letter) => {
+  letter: (letter, at) => {
     if (machine.current !== 'playing') return;
-    sim.typeLetter(letter);
+    // Measured to the millisecond, however many pictures there are per second.
+    sim.typeLetter(letter, Math.min(MAX_FRAME, Math.max(-MAX_FRAME, (at - last) / 1000)));
     handleEvents();
   },
   release: () => machine.current === 'playing' && sim.releaseTarget(),
@@ -139,11 +145,11 @@ const keyboard = listenToKeyboard({
   pick: (index) => {
     const kind = WEAPON_KINDS[index];
     if (kind && machine.current === 'playing') view.takeWeapon(kind);
-    showWeapon();
+    drawn();
   },
   weaponsShown: (shown) => (hud.listing = shown),
 });
-listenToWheel(changeWeapon);
+listenToWheel((step) => changeWeapon(step) || screens.turn(step));
 listenToMouse((x, y) => view.aim.point(x, y));
 listenToScopeButton(scope, () => machine.current === 'playing' || machine.current === 'dying');
 
@@ -151,18 +157,24 @@ function scope(up?: boolean): boolean {
   return machine.current === 'playing' && view.toggleScope(up);
 }
 
-/** Tells the player what you hold now. */
-function showWeapon(): void {
+/** You hold another gun now, each with its own magazine. */
+function drawn(): void {
   hud.showWeapon(view.weapon.kind);
+  if (machine.current !== 'playing') return;
+  sim.takeWeapon(view.weapon.kind);
+  handleEvents();
 }
 
 /** Draws the next weapon, or the one before. Returns false while you are not playing. */
 function changeWeapon(step: 1 | -1): boolean {
   if (machine.current !== 'playing') return false;
   view.changeWeapon(step);
-  showWeapon();
+  drawn();
   return true;
 }
+
+/** You have pressed Start before everything was there. */
+let eager = false;
 
 /** Start, resume or restart, whichever fits the current screen. */
 function proceed(): void {
@@ -175,7 +187,12 @@ function proceed(): void {
     return;
   }
   if (settings.fullScreen) void enterFullScreen();
-  if (machine.current !== 'playing') machine.go('playing');
+  if (view.complete) machine.go('playing');
+  else {
+    // Your gun is still being loaded, in both senses.
+    eager = true;
+    screens.waiting();
+  }
 }
 
 function handleEvents(): void {
@@ -240,6 +257,7 @@ view
     void sync.start(customised);
     last = performance.now();
     requestAnimationFrame(frame);
+    return view.finish();
   })
   .catch((error: unknown) => {
     console.error(error);

@@ -27,9 +27,9 @@ export class GunScreen {
     this.show('', 0, '#5df2ff', false);
   }
 
-  /** `error` turns it red for a moment after a typo. */
-  show(word: string, typed: number, colour: string, error: boolean): void {
-    const key = `${word}:${typed}:${colour}:${error}`;
+  /** `error` turns it red for a moment after a typo. `idle` is what it says while there is no word. */
+  show(word: string, typed: number, colour: string, error: boolean, idle = 'READY'): void {
+    const key = `${word}:${typed}:${colour}:${error}:${idle}`;
     if (key === this.shown) return;
     this.shown = key;
     const { draw } = this;
@@ -56,7 +56,7 @@ export class GunScreen {
     } else {
       draw.textAlign = 'center';
       draw.font = '700 92px Bahnschrift, "Arial Narrow", sans-serif';
-      draw.fillText(error ? 'NO MATCH' : 'READY', LAYOUT / 2, 160);
+      draw.fillText(error ? 'NO MATCH' : idle, LAYOUT / 2, 160);
     }
     draw.fillStyle = 'rgb(0 0 0 / 0.28)';
     for (let y = 0; y < LAYOUT / 2; y += 6) draw.fillRect(0, y, LAYOUT, 2);

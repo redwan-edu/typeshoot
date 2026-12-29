@@ -408,26 +408,53 @@ def conductor(c):
     c.torn_edges(coat | trousers)
 
 
+def face_front(c):
+    """The bodies of The Hive look in all directions, but paint runs down chins and looks forwards. So each is painted as if
+    it stood by itself, looking straight ahead, 10 metres from the next."""
+    import re
+    turns = np.radians(c.notes["turns"])
+
+    def own(points, i):
+        x, y, z = np.moveaxis(np.asarray(points, np.float32), -1, 0)
+        a = turns[i]
+        return np.stack([np.cos(a) * x + np.sin(a) * y + 10 * (i + 1), np.cos(a) * y - np.sin(a) * x, z], -1).astype(np.float32)
+
+    which = lambda name: int(re.search(r"_(\d+)$", name)[1]) - 1 if re.search(r"_\d+$", name) else None
+    for name, part in c.notes["parts"].items():
+        i = which(name)
+        if i is None:
+            continue
+        m = c.part == part["id"]
+        c.P[m] = own(c.P[m], i)
+        part["rips"] = [[kind, [own(v[0], i).tolist(), v[1]]] for kind, v in part["rips"]]
+    c.notes["joints"] = {n: own(v, which(n) or 0).tolist() for n, v in c.notes["joints"].items()}
+    c.notes["chins"] = [own(v, i).tolist() for i, v in enumerate(c.notes["chins"])]
+    c.notes["wounds"] += [[*own(w[:3], i).tolist(), w[3]] for i, w in enumerate(c.notes["wounds"])]
+    c.x, c.y, c.z = c.P.T
+
+
 def hive(c):
-    ends = ["", "_2", "_3", "_4", "_5", "_6"]
+    face_front(c)
     mass, cloth = c.kind("mass"), c.kind("cloth")
     c.basics(eyes=False)
-    # Six different deaths: brightness, how grey, tone, bruised, rotten.
-    looks = [(0.175, 0.35, (1.0, 0.97, 0.84), 0.5, 0.5), (0.250, 0.65, (0.96, 0.98, 1.0), 0.9, 0.2), (0.105, 0.45, (1.0, 0.92, 0.70), 0.6, 0.9), (0.200, 0.35, (1.0, 0.88, 0.78), 0.7, 0.3), (0.150, 0.55, (0.84, 1.0, 0.78), 0.5, 1.0), (0.085, 0.50, (0.95, 0.95, 0.90), 1.0, 0.7), (0.170, 0.40, (1.0, 0.96, 0.84), 0.8, 0.6), (0.120, 0.45, (0.95, 1.0, 0.82), 0.7, 0.9)]
+    # Ten different deaths: brightness, how grey, tone, bruised, rotten, how wide the pupils are, how bloodshot the eyes, how much blood they have thrown up.
+    looks = [(0.175, 0.35, (1.0, 0.97, 0.84), 0.5, 0.5, 0.20, 0.8, 0.45), (0.250, 0.65, (0.96, 0.98, 1.0), 0.9, 0.2, 0.05, 0.4, 0.30), (0.105, 0.45, (1.0, 0.92, 0.70), 0.6, 0.9, 0.12, 1.0, 0.55),
+             (0.200, 0.35, (1.0, 0.88, 0.78), 0.7, 0.3, 0.24, 1.0, 0.60), (0.150, 0.55, (0.84, 1.0, 0.78), 0.5, 1.0, 0.02, 0.3, 0.25), (0.085, 0.50, (0.95, 0.95, 0.90), 1.0, 0.7, 0.16, 0.9, 0.50),
+             (0.220, 0.40, (1.0, 0.90, 0.80), 0.8, 0.4, 0.04, 0.9, 0.55), (0.120, 0.45, (0.95, 1.0, 0.82), 0.7, 0.9, 0.22, 0.6, 0.35), (0.165, 0.60, (0.94, 0.97, 1.0), 0.9, 0.5, 0.10, 1.0, 0.50), (0.095, 0.40, (1.0, 0.94, 0.76), 0.6, 0.8, 0.03, 0.8, 0.40)]
+    ends = [""] + [f"_{i + 1}" for i in range(1, len(looks))]
     brows = np.zeros(len(c.P), np.float32)
-    for i, (target, grey, tone, bruise, rot) in enumerate(looks):
-        m = c.is_(f"body_{i + 1}", f"hands_{i + 1}", f"head_{i + 1}")
-        if m.any():
-            c.skin(m, target=target, gamma=0.9, grey=grey, tone=tone, contrast=1.2, bruise=bruise, rot=rot, veins=0.9, thin=0.5)
-        if i < 6:
-            mouth_of_walker(c, 1.0, ends[i])
-            brows = np.maximum(brows, c.brow(word="word" + ends[i]) * c.is_(f"head_{i + 1}"))
-            eyes = [c.joint(e + ends[i]) for e in ("eye_l", "eye_r")]
-            c.eyes(c.is_(f"eyes_{i + 1}"), centres=eyes, split=(eyes[0][0] + eyes[1][0]) / 2, pupil=(0.20, 0.05, 0.12, 0.24, 0.02, 0.16)[i], bloodshot=(0.8, 0.4, 1.0, 1.0, 0.3, 0.9)[i])
-    # The fourth has no skin left on its face, and the second has wept blood.
-    w = c.joint("word_4")
-    face = c.is_("head_4") * step(0.050, 0.075, w[2] - c.z + 0.02 * (c.mid - 0.5) + 0.012) * step(0.02, -0.03, c.y - w[1] - 0.05)
-    c.raw(face * 0.9 * (1 - c.brow(word="word_4")), fibres=(0.6, 1, 0.6))
+    for i, (target, grey, tone, bruise, rot, pupil, bloodshot, _) in enumerate(looks):
+        m = c.is_(*(f"{n}_{i + 1}" for n in ("body", "hands", "head", "nape", "throat")))
+        c.skin(m, target=target, gamma=0.9, grey=grey, tone=tone, contrast=1.2, bruise=bruise, rot=rot, veins=0.9, thin=0.5)
+        mouth_of_walker(c, 1.0, ends[i])
+        brows = np.maximum(brows, c.brow(word="word" + ends[i]) * c.is_(f"head_{i + 1}"))
+        eyes = [c.joint(e + ends[i]) for e in ("eye_l", "eye_r")]
+        c.eyes(c.is_(f"eyes_{i + 1}"), centres=eyes, split=(eyes[0][0] + eyes[1][0]) / 2, pupil=pupil, bloodshot=bloodshot)
+    # Two have no skin left on their faces.
+    for i in (3, 6):
+        w = c.joint(f"word_{i + 1}")
+        face = c.is_(f"head_{i + 1}") * step(0.050, 0.075, w[2] - c.z + 0.02 * (c.mid - 0.5) + 0.012) * step(0.02, -0.03, c.y - w[1] - 0.05)
+        c.raw(face * 0.9 * (1 - c.brow(word=f"word_{i + 1}")), fibres=(0.6, 1, 0.6))
     # The mass: stretched, blotched skin with blood vessels, torn to the meat where bodies go in.
     n = mass.sum()
     tone = mix(np.tile(A(0.235, 0.150, 0.112), (n, 1)), A(0.150, 0.075, 0.070), step(0.42, 0.62, c.cloud(0.21, 401, 3, where=mass)))
@@ -444,16 +471,17 @@ def hive(c):
         torn = np.maximum(torn, step(r * 1.22, r * 0.80, d) * c.kind("skin") * 0.9)
     patches = step(0.60, 0.72, c.cloud(0.18, 421, 3)) * mass * 0.95
     c.raw(np.maximum(np.maximum(torn, patches), step(0.26, 0.12, c.z) * mass * 0.7), fibres=(0.7, 0.7, 0.35))
-    bends = [(c.joint(f"{b}_{s}{e}"), 0.13) for e in ends for b in ("forearm", "arm") for s in "lr"]
+    bends = [(c.joint(f"{b}_{s}_{i}"), 0.13) for i in (2, 4, 7, 9, 10) for b in ("forearm", "arm") for s in "lr"]
     c.cloth(cloth, value=0.46, bends=bends, fold=1.0, worn=0.6)
     c.rips()
     c.dirt(1.1, legs=0.35)
     tips = np.min([np.linalg.norm(c.P - np.array(v, np.float32), axis=1) for n_, v in c.notes["joints"].items() if n_.startswith("grip")], axis=0)
     fingers = step(0.17, 0.05, tips) * step(0.38, 0.54, c.mid * 0.55 + c.small * 0.30 + c.fine * 0.15)
     blood = fingers * 0.9 + c.around(c.rip_distance()) * cloth * 0.8 + c.splashes(0.55) + step(0.30, 0.70, torn) * 0.30
-    for i, chin in enumerate(c.notes["chins"]):
-        blood = blood + c.drip_from(chin, 0.036, (0.45, 0.30, 0.55, 0.60, 0.25, 0.50)[i])
-    for e in ("eye_l_2", "eye_r_2", "eye_l_5", "eye_r_5"):
+    for chin, look in zip(c.notes["chins"], looks):
+        blood = blood + c.drip_from(chin, 0.036, look[7])
+    # Three have wept blood.
+    for e in ("eye_l_2", "eye_r_2", "eye_l_5", "eye_r_5", "eye_l_9", "eye_r_9"):
         q = c.joint(e)
         blood = blood + c.drip_from((q[0], q[1] - 0.012, q[2] - 0.014), 0.007, 0.20, back=0.05) * 0.9
     c.bleed(blood * ~c.kind("flesh", "guts", "bone"), protect=brows)

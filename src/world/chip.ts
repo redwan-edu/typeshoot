@@ -1,4 +1,4 @@
-import type { Quality } from '../config/quality';
+import { QUALITY_LEVELS, type Quality } from '../config/quality';
 
 const KEY = 'typeshoot.graphics';
 
@@ -18,20 +18,35 @@ const WEAK = /intel(?!.*\barc\b)|\b(u?hd|iris)\b.*graphics|radeon(\(tm\))? (vega
 /** The level to begin with, before anything is known about how fast this computer is. */
 export const guessQuality = (chip: string): Quality => (WEAK.test(chip) ? 'low' : 'medium');
 
-/** The level that suited this chip last time. */
-export function rememberedQuality(chip: string): Quality | null {
+/** Days after which a level that was too slow gets another chance. Perhaps something else kept the computer busy. */
+const FORGETS = 3;
+
+interface Known {
+  /** The level that suited this chip last time. */
+  readonly quality: Quality | null;
+  /** The level that was too slow for it, lately. */
+  readonly tooMuch: Quality | null;
+}
+
+const level = (saved: unknown): Quality | null => QUALITY_LEVELS.find((quality) => quality === saved) ?? null;
+
+export function rememberedQuality(chip: string, now = Date.now()): Known {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { chip?: unknown; quality?: unknown } | null;
-    const known = saved?.quality === 'low' || saved?.quality === 'medium' || saved?.quality === 'high';
-    return known && saved.chip === chip ? (saved.quality as Quality) : null;
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Record<string, unknown> | null;
+    if (saved?.chip !== chip) return { quality: null, tooMuch: null };
+    const lately = typeof saved.since === 'number' && now - saved.since < FORGETS * 86_400_000;
+    return { quality: level(saved.quality), tooMuch: lately ? level(saved.tooMuch) : null };
   } catch {
-    return null;
+    return { quality: null, tooMuch: null };
   }
 }
 
-export function rememberQuality(chip: string, quality: Quality): void {
+/** `tooMuch` is the level that has just turned out to be too slow. */
+export function rememberQuality(chip: string, quality: Quality, tooMuch: Quality | null = null, now = Date.now()): void {
+  const before = rememberedQuality(chip, now);
+  const failed = tooMuch ? { tooMuch, since: now } : before.tooMuch ? { tooMuch: before.tooMuch, since: now } : {};
   try {
-    localStorage.setItem(KEY, JSON.stringify({ chip, quality }));
+    localStorage.setItem(KEY, JSON.stringify({ chip, quality, ...failed }));
   } catch {
     // Then it is found out again next time.
   }

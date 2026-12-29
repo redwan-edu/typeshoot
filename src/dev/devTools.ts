@@ -1,8 +1,10 @@
-import { CANISTER, TIERS, ZOMBIES, type PowerKind, type ZombieKind } from '../config/tuning';
+import { CANISTER, ZOMBIES, type PowerKind, type ZombieKind } from '../config/tuning';
 import type { Simulation } from '../core/simulation';
 import type { GameState } from '../core/state';
 import { QUALITY_LEVELS } from '../config/quality';
+import type * as THREE from 'three';
 import type { View } from '../world/view';
+import { photograph } from './photograph';
 import { ROUTES, type Entrance } from '../zombies/entrances';
 
 interface Access {
@@ -81,7 +83,7 @@ export function startDevTools(access: Access): void {
     });
   row('Canister', { freeze: power('freeze'), chain: power('chain'), shockwave: power('shockwave'), '+10 kills': playing((sim) => (sim.kills += 10)) });
   row('Game', {
-    'tier (3)': playing((sim) => (sim.tierBoost = (sim.tierBoost + 1) % TIERS.length)),
+    'next level (3)': playing((sim) => sim.skipTo(sim.level + 1)),
     'damage (4)': playing((sim) => (sim.damageOff = !sim.damageOff)),
     'quality (5)': () => view.setQuality(QUALITY_LEVELS[(QUALITY_LEVELS.indexOf(view.currentQuality) + 1) % QUALITY_LEVELS.length]!),
     'sparks (6)': () => view.station.start('sparks'),
@@ -105,7 +107,7 @@ export function startDevTools(access: Access): void {
       const sim = access.sim();
       report.textContent = [
         `FPS ${fps}   ${access.state()}`,
-        `Zombies ${sim.zombies.length}   Tier ${sim.tier + 1}   ${sim.difficulty}`,
+        `Zombies ${sim.zombies.length}   Level ${sim.level}   ${sim.difficulty}`,
         `Damage ${sim.damageOff ? 'OFF' : 'on'}   Quality ${view.currentQuality}`,
       ].join('\n');
     }
@@ -123,5 +125,13 @@ export function startDevTools(access: Access): void {
     else if (e.key === '2') call('spitter');
   });
 
-  Object.assign(window, { typeshoot: access });
+  const takePhotograph = async () => {
+    const { renderer, scene } = view as unknown as { renderer: THREE.WebGLRenderer; scene: THREE.Scene };
+    const file = await photograph(renderer, scene, view.station.parts);
+    const link = document.createElement('a');
+    [link.href, link.download] = [URL.createObjectURL(file), 'reflections.webp'];
+    link.click();
+    return file;
+  };
+  Object.assign(window, { typeshoot: Object.assign(access, { photograph: takePhotograph }) });
 }

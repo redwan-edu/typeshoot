@@ -17,4 +17,6 @@ assets-source/weapon/
 assets-source/zombies/
 # Downloaded from Sketchfab (links in CREDITS.md) and rebuilt by tools/arsenal.py
 assets-source/arsenal/
+# Downloaded from github.com/sgossner (links in CREDITS.md) and mixed by tools/score/compose.py
+assets-source/score/
 __pycache__/

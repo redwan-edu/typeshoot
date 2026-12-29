@@ -1,8 +1,9 @@
-"""The Hive: six bodies fused into one crawling mass. Their arms are its legs, and each head has its own word.
+"""The Hive: ten bodies grown together in a ring. Six walk on their hands, four reach out above them, and each head has its own word.
 
 Usage: blender -b --factory-startup -P tools/zombies/hive.py [-- shape | nobake]
 Each body is posed first and fused to the mass in that pose, so the resting shape is already the crawling shape.
-Every body is a separate piece (body_1 to body_6) that can be torn off; the mass has a wound under each.
+Every body is described as if it looked straight ahead, and is then turned to its place in the ring.
+Two things can come off each of them: the head (head_1 to head_10), and the half body it sits on (body_1 to body_10). The mass has a wound under each.
 """
 import sys
 from pathlib import Path
@@ -13,25 +14,39 @@ from cast_kit import *  # noqa: E402,F403
 bpy.ops.wm.read_factory_settings(use_empty=True)
 WAIST = Vector((0, 0.034, 1.090))
 j0 = walker_joints()
-# anchor: where the waist sits in the mass. up: where the spine points. face: how far the head turns (yaw, nod). hands: where each hand goes, and which way its elbow points.
+# turn: its place in the ring, in degrees. anchor: where the waist sits in the mass. up: where the spine points. face: how far the head turns (yaw, nod).
+# hands: where each hand goes, and which way its elbow points.
 FLOOR = 0.045
-BODIES = [
-    dict(skull=(0.95, 1.05, 6, 0.012), anchor=(0.02, -0.02, 0.50), up=(0.02, -0.86, 0.50), size=1.04, face=(4, 6), look={9: 0.9, 10: 0.5}, hair=None, shirt=False,
-         hands={"l": ((0.40, -0.66, FLOOR), (0.9, 0.2, 0.8)), "r": ((-0.38, -0.60, FLOOR), (-0.9, 0.2, 0.8))}),
-    dict(skull=(0.92, 1.02, -9, 0.0), anchor=(0.50, 0.12, 0.50), up=(0.62, -0.62, 0.50), size=1.00, face=(16, 4), look={2: 0.95, 12: 0.4}, hair="hair_b", shirt=True,
-         hands={"l": ((1.24, -0.10, FLOOR), (0.7, 0.6, 0.9)), "r": ((0.62, -0.66, FLOOR), (0.1, 0.3, 1.0))}),
-    dict(skull=(1.10, 0.95, -5, -0.004), anchor=(-0.50, 0.12, 0.48), up=(-0.66, -0.60, 0.46), size=1.05, face=(-14, 8), look={10: 0.85, 4: 0.6}, hair="hair_a", shirt=False,
-         hands={"l": ((-0.66, -0.64, FLOOR), (-0.1, 0.3, 1.0)), "r": ((-1.28, -0.02, FLOOR), (-0.7, 0.6, 0.9))}),
-    dict(skull=(0.90, 1.10, -12, 0.016), anchor=(0.30, 0.22, 0.86), up=(0.40, -0.40, 0.82), size=0.97, face=(8, 10), look={9: 0.4, 12: 0.8, 2: 0.3}, hair=None, shirt=True,
-         hands={"l": ((0.98, -0.30, 1.08), (0.8, 0.3, -0.6)), "r": ((0.24, -0.52, 1.02), (-0.2, 0.1, -1.0))}),
-    dict(skull=(1.02, 0.97, 9, 0.006), anchor=(-0.32, 0.22, 0.84), up=(-0.44, -0.44, 0.78), size=1.02, face=(-10, 6), look={2: 0.6, 10: 0.6, 9: 0.3}, hair="hair_b", shirt=False,
-         hands={"l": ((-0.22, -0.46, 0.92), (0.2, 0.1, -1.0)), "r": ((-1.02, -0.22, 1.18), (-0.8, 0.3, -0.6))}),
-    dict(skull=(1.05, 1.06, 2, 0.010), anchor=(0.00, 0.40, 1.10), up=(0.04, -0.22, 0.98), size=1.06, face=(-3, 12), look={9: 0.8, 2: 0.7}, hair="hair_a", shirt=True,
-         hands={"l": ((0.62, -0.05, 1.74), (0.9, 0.2, -0.4)), "r": ((-0.56, -0.18, 1.50), (-0.9, 0.3, -0.4))}),
-]
-END = lambda i: "" if i == 0 else f"_{i + 1}"  # as in the game: head, head_2, ... head_6
 
-# The weights of one plain body, and a shirt fitted to it, are used for all six.
+
+def low(turn, x=0.0, lift=0.0, **more):
+    """One of those that carry the mass on their hands."""
+    return dict(turn=turn, anchor=(0.02 * x, -0.34, 0.31 + lift), up=(0.07 * x, -0.90, 0.30 + lift), hands={
+        "l": ((0.33 + 0.05 * x, -0.93, FLOOR), (0.9, 0.2, 0.8)), "r": ((-0.33 + 0.05 * x, -0.89, FLOOR), (-0.9, 0.2, 0.8))}, **more)
+
+
+def high(turn, left, right, **more):
+    """One of those on top, clawing at the air."""
+    return dict(turn=turn, anchor=(0, -0.17, 0.70), up=(0.03, -0.54, 0.80), hands={"l": (left, (0.9, 0.2, -0.6)), "r": (right, (-0.9, 0.2, -0.6))}, **more)
+
+
+BODIES = [
+    low(0, 0.2, skull=(0.95, 1.05, 6, 0.012), size=1.04, face=(4, -6), look={9: 0.9, 10: 0.5}, hair=None, shirt=False),
+    low(61, -0.6, 0.02, skull=(0.92, 1.02, -9, 0.0), size=1.00, face=(10, -4), look={2: 0.95, 12: 0.4}, hair="hair_b", shirt=True),
+    low(119, 0.5, skull=(1.10, 0.95, -5, -0.004), size=1.05, face=(-8, -2), look={10: 0.85, 4: 0.6}, hair="hair_a", shirt=False),
+    low(181, -0.3, 0.02, skull=(0.94, 1.08, 4, 0.010), size=0.99, face=(6, -8), look={9: 0.5, 4: 0.7}, hair=None, shirt=True),
+    low(242, 0.7, skull=(1.04, 0.98, 8, 0.004), size=1.03, face=(-12, -3), look={2: 0.5, 9: 0.6}, hair="hair_a", shirt=False),
+    low(300, -0.1, 0.01, skull=(1.00, 1.04, -3, 0.012), size=1.01, face=(8, -5), look={12: 0.8, 10: 0.5}, hair=None, shirt=False),
+    high(31, (0.42, -0.86, 1.14), (-0.26, -0.72, 1.44), skull=(0.90, 1.10, -12, 0.016), size=0.97, face=(8, 4), look={9: 0.4, 12: 0.8, 2: 0.3}, hair=None, shirt=True),
+    high(118, (0.30, -0.64, 1.52), (-0.44, -0.80, 1.06), skull=(1.02, 0.97, 9, 0.006), size=1.02, face=(-10, 2), look={2: 0.6, 10: 0.6, 9: 0.3}, hair="hair_b", shirt=False),
+    high(212, (0.46, -0.78, 1.22), (-0.38, -0.90, 1.18), skull=(1.05, 1.06, 2, 0.010), size=1.06, face=(-3, 6), look={9: 0.8, 2: 0.7}, hair="hair_a", shirt=True),
+    high(301, (0.34, -0.88, 1.04), (-0.30, -0.60, 1.56), skull=(0.97, 1.00, 6, 0.008), size=1.00, face=(9, 0), look={10: 0.7, 12: 0.5}, hair=None, shirt=True),
+]
+HEADS = len(BODIES)
+END = lambda i: "" if i == 0 else f"_{i + 1}"  # as in the game: head, head_2, ... head_10
+TURN = [Matrix.Rotation(math.radians(b["turn"]), 3, "Z") for b in BODIES]
+
+# The weights of one plain body, and a shirt fitted to it, are used for all of them.
 got, pictures = walker_parts({})
 plain = Zombie("hive_plain", j0)
 plain.height = 1.8
@@ -78,7 +93,9 @@ def pose_of(b):
         else:  # reaching for the player
             along, palm = Vector((0.15 * np.sign(goal[0]), -1, 0.15)), Vector((0.2 * out, -0.15, -1))
         turns[f"hand_{s}"] = aim(j0[f"grip_{s}"] - j0[f"hand_{s}"], Vector((out, 0, 0)), along, palm)
-    return turns, at
+    # Everything so far looks straight ahead. Now to its place in the ring.
+    around = Matrix.Rotation(math.radians(b["turn"]), 3, "Z")
+    return {n: around.to_quaternion() @ t for n, t in turns.items()}, {n: around @ Vector(v) for n, v in at.items()}
 
 
 def bend_to(obj, weights, turns, at, k):
@@ -94,6 +111,41 @@ def bend_to(obj, weights, turns, at, k):
         out += w[:, None] * (((p - np.array(j0[n])) * k) @ m.T + np.array(at[n]))
         total += w
     set_coords(obj.data, out / np.maximum(total, 1e-6)[:, None])
+
+
+# Where the neck breaks: from just under the chin up to the nape.
+NECK, ACROSS = Vector((0, 0.020, 1.540)), Vector((0, -0.30, 1.0)).normalized()
+CHIN = -0.066  # everything in front of this is chin, and stays with the head
+
+
+def behead(got):
+    """Cuts one body in two at the neck, and closes both ends with torn meat. The parts of the neck keep the pictures of what they were cut from."""
+    # First the outline of the neck, so the meat fits inside it.
+    tree = surface(got["body"]), surface(got["head"])
+    side = ACROSS.orthogonal().normalized()
+    other = ACROSS.cross(side)
+    loop = []
+    for q in range(26):
+        a = q / 26 * 2 * math.pi
+        d = side * math.cos(a) + other * math.sin(a)
+        found = [(hit - NECK).length for hit in (t.ray_cast(NECK + d * 0.12, -d)[0] for t in tree) if hit is not None and (hit - NECK).dot(d) > 0.02]
+        loop.append(NECK + d * min(0.070, max(found, default=0.055)) * 0.955)
+    got["nape"], got["throat"] = copy(got["body"], "nape"), copy(got["head"], "throat")
+    cut(got["body"], NECK, ACROSS)
+    cut(got["nape"], NECK, -ACROSS)
+    behind = lambda c: c.y > CHIN
+    cut(got["head"], NECK, -ACROSS, where=behind)
+    cut(got["throat"], NECK, ACROSS)
+    edit(got["throat"], lambda bm: bmesh.ops.delete(bm, geom=[f for f in bm.faces if not behind(f.calc_center_median())], context="FACES"))
+    for n, d, seed in (("neckstump", ACROSS, 3), ("headstump", -ACROSS, 8)):
+        meat, spike = stump(n, [tuple(p) for p in loop], d, sink=0.016, bone=0.013, seed=seed)
+        ring = torn_ring(f"{n}_ring", NECK - d * 0.012, d, lambda t, v: 0.80 * loop_radius(loop, NECK)(t, v), seed, thick=0.011, ragged=0.030)
+        got[n] = merge(n, [meat, spike, ring])
+    for n in ("nape", "throat"):
+        if len(got[n].data.polygons) < 3:
+            bpy.data.objects.remove(got.pop(n))
+    say("neck", {n: len(o.data.polygons) for n, o in got.items()}, [round((p - NECK).length, 3) for p in loop[::5]])
+    return got
 
 
 legs = [col(n) for n in LEGS]
@@ -116,6 +168,8 @@ for i, b in enumerate(BODIES):
         extras["shirt"] = copy(shirt0, "shirt")
     if b["hair"]:
         extras["hair"], pic["hair"] = borrow_hair("hair", b["hair"], (0, 0.005, 1.775), 0.083 * wide, 0.098, long=1.7 if b["hair"] == "hair_b" else 1.0, straggle=0.07, seed=i)
+    behead(got)
+    pic["nape"], pic["throat"] = pic["body"], pic["head"]
     cut(got["body"], (0, 0, 1.000), (0, 0, -1), where=lambda c: abs(c.x) < 0.30)
     edit(got["body"], lambda bm: bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z < 0.95 and abs(f.calc_center_median().x) < 0.32], context="FACES"))
     body_table = None
@@ -162,54 +216,22 @@ for i, b in enumerate(BODIES):
     if b["shirt"]:
         for c, r in (((0.10, -0.08, 1.150), 0.075), ((-0.09, 0.14, 1.250), 0.085), ((-0.30, 0.06, 1.250), 0.050)):
             RIPS.append((i, here("spine_4" if abs(c[0]) < 0.2 else "arm_r", Vector(c)), r * k))
-say("six bodies posed")
-
-# Two more arms at the back, pushing.
-SPARE = []
-for i, (source, goal, elbow, start) in enumerate(((2, (1.06, 0.86, FLOOR), (0.8, 0.5, 0.9), (0.58, 0.58, 0.58)), (3, (-1.02, 0.92, FLOOR), (-0.8, 0.5, 0.9), (-0.56, 0.62, 0.56)))):
-    s = "l" if goal[0] > 0 else "r"
-    got, pic = walker_parts({})
-    a = j0[f"arm_{s}"]
-    along = (j0[f"forearm_{s}"] - a).normalized()
-    rest = [j0[f"{x}_{s}"] for x in ("arm", "forearm", "hand")]
-    turn_a, turn_f, middle, end = reach(rest, start, goal, elbow)
-    out = -1 if s == "l" else 1
-    turn_h = aim(j0[f"grip_{s}"] - j0[f"hand_{s}"], Vector((out, 0, 0)), (0.5 * np.sign(goal[0]), 0.4, -0.1), (0, 0, -1))
-    turns = {f"arm_{s}": turn_a, f"forearm_{s}": turn_f, f"hand_{s}": turn_h}
-    at = {f"arm_{s}": Vector(start), f"forearm_{s}": middle, f"hand_{s}": end}
-    for n in ("body", "hands"):
-        o = got[n]
-        sign = 1 if s == "l" else -1
-        edit(o, lambda bm: bmesh.ops.delete(bm, geom=[f for f in bm.faces if (c := f.calc_center_median()).x * sign < 0.17 or (c - a).dot(along) < -0.02 or c.z < 0.70], context="FACES"))
-        t = nearest_weights(coords(o.data), coords(whole.data), table, 3)
-        keep = np.zeros_like(t)
-        for m in turns:
-            keep[:, col(m)] = t[:, col(m)]
-        keep[:, col(f"arm_{s}")] += 1 - keep.sum(1)
-        bend_to(o, keep, turns, at, 1.0)
-        parts.append([n, 6 + i, o, keep, np.zeros(len(t), np.float32), pic[n]])
-    for n in ("head", "eyes"):
-        bpy.data.objects.remove(got[n])
-    for n in ("arm", "forearm", "hand"):
-        joints[f"{n}_back_{s}"] = at[f"{n}_{s}"]
-    joints[f"grip_back_{s}"] = end + turn_h @ (j0[f"grip_{s}"] - j0[f"hand_{s}"])
-    root = lathe(f"root{i}", [(0.0001, -0.10), (0.085, -0.08), (0.080, 0.02), (0.058, 0.10), (0.0001, 0.12)], Matrix.Translation(start) @ (middle - Vector(start)).to_track_quat("Z", "Y").to_matrix().to_4x4(), 16)
-    core.append(root)
-    SPARE.append(s)
+say("bodies posed")
 
 # The mass itself: lumps of flesh around all the waists, melted into one skin.
-lumps = [((0.0, 0.34, 0.48), (0.60, 0.48, 0.38)), ((0.0, 0.64, 0.42), (0.52, 0.44, 0.33)), ((0.42, 0.42, 0.45), (0.34, 0.36, 0.30)), ((-0.42, 0.44, 0.44), (0.34, 0.36, 0.30)), ((0.0, 0.44, 0.92), (0.30, 0.27, 0.30)),
-         ((0.24, 0.36, 0.76), (0.25, 0.25, 0.26)), ((-0.26, 0.38, 0.74), (0.25, 0.25, 0.26)), ((0.08, 1.02, 0.26), (0.30, 0.32, 0.20)), ((-0.05, 0.10, 0.36), (0.36, 0.28, 0.24)), ((0.0, 0.50, 0.24), (0.62, 0.50, 0.17))]
-for i in range(16):  # bulges
-    a, h = rng.uniform(0, 6.28), rng.uniform(0.24, 0.80)
-    lumps.append(((math.cos(a) * 0.52, 0.44 + math.sin(a) * 0.44, h), (rng.uniform(0.07, 0.15),) * 3))
+lumps = [((0, 0, 0.36), (0.50, 0.50, 0.27)), ((0, 0, 0.60), (0.37, 0.37, 0.30)), ((0, 0, 0.84), (0.22, 0.22, 0.20)), ((0, 0, 0.18), (0.50, 0.50, 0.12))]
+for i in range(18):  # bulges
+    a, h = i / 18 * 2 * math.pi + rng.uniform(-0.2, 0.2), rng.uniform(0.16, 0.66)
+    out = 0.47 - 0.30 * max(0, h - 0.34)
+    lumps.append(((math.cos(a) * out, math.sin(a) * out, h), (rng.uniform(0.07, 0.14),) * 3))
 for i, (c, r) in enumerate(lumps):
     bpy.ops.mesh.primitive_uv_sphere_add(segments=28, ring_count=16, radius=1)
     o = bpy.context.object
     o.data.transform(Matrix.Translation(c) @ Matrix.Diagonal((*r, 1)))
     core.append(o)
 # Faces of others, long swallowed, pushing out from under the skin.
-for c, turn, nod, size in (((0.27, -0.215, 0.36), 24, -12, 1.25), ((-0.24, -0.02, 0.795), -20, -30, 1.15), ((0.66, 0.42, 0.62), 82, -14, 1.3), ((-0.72, 0.50, 0.52), -96, -8, 1.3), ((0.16, 0.86, 0.66), 170, -22, 1.35), ((-0.30, 0.98, 0.42), 200, -10, 1.25)):
+for turn, out, h, nod, size in ((30, 0.50, 0.40, -14, 1.30), (91, 0.49, 0.36, -10, 1.25), (151, 0.50, 0.44, -18, 1.30), (211, 0.49, 0.38, -8, 1.25), (271, 0.50, 0.42, -14, 1.35), (331, 0.49, 0.37, -12, 1.25), (74, 0.24, 0.84, -40, 1.15), (256, 0.24, 0.84, -44, 1.15)):
+    c = Matrix.Rotation(math.radians(turn), 3, "Z") @ Vector((0, -out, h))
     got, _ = walker_parts({9: 0.8, 10: 0.7})
     face = got["head"]
     for n in ("body", "hands", "eyes"):
@@ -233,6 +255,7 @@ def wrinkle(p):
 
 mass_high.data.update()
 move(mass_high, wrinkle)
+move(mass_high, lambda p: np.stack([p[:, 0], p[:, 1], np.maximum(p[:, 2], 0.075 + 0.25 * np.minimum(0, p[:, 2] - 0.075))], 1))  # it clears the floor
 relax(mass_high, 1)
 mass_tree = surface(mass_high)
 say("mass", len(mass_high.data.polygons))
@@ -240,7 +263,7 @@ say("mass", len(mass_high.data.polygons))
 # Cords of flesh from the mass to the bodies, and entrails hanging under it.
 cords, guts = [], []
 for i, (*c, r) in enumerate(wounds):
-    axis = Vector(BODIES[i]["up"]).normalized()
+    axis = (TURN[i] @ Vector(BODIES[i]["up"])).normalized()
     u = axis.orthogonal().normalized()
     w = axis.cross(u)
     skin_tree = surface(next(o for n, q, o, *_ in parts if n == "body" and q == i))
@@ -254,18 +277,19 @@ for i, (*c, r) in enumerate(wounds):
         size = rng.uniform(0.0045, 0.0095)
         bow = d * rng.uniform(0.015, 0.045)
         cords.append(tube(f"cord{i}{q}", [low.lerp(high, t) + bow * math.sin(math.pi * t) for t in np.linspace(-0.05, 1.05, 9)], [size * (1.9 - 1.2 * math.sin(math.pi * min(1, max(0, t)))) for t in np.linspace(0, 1, 9)], 7))
-for q in range(11):  # they spill out from under it and trail behind
-    a = rng.uniform(0, 2 * math.pi)
-    p0 = Vector((math.cos(a) * 0.46, 0.46 + math.sin(a) * 0.40, 0.20))
-    away = Vector((math.cos(a) * 0.55, math.sin(a) * 0.35 + 0.45, 0)).normalized()
-    waves, size, long = rng.uniform(0, 6.28, 2), rng.uniform(0.013, 0.023), rng.uniform(0.35, 0.65)
+for q in range(12):  # they spill out from under it and drag along
+    a = q / 12 * 2 * math.pi + rng.uniform(-0.2, 0.2)
+    away = Vector((math.cos(a), math.sin(a), 0))
+    p0 = away * 0.36 + Vector((0, 0, 0.16))
+    waves, size, long = rng.uniform(0, 6.28, 2), rng.uniform(0.012, 0.021), rng.uniform(0.28, 0.52)
     side = Vector((-away.y, away.x, 0))
-    points = [p0 + away * (long * t) + side * (0.055 * math.sin(t * 11 + waves[0]) * min(1, t * 3)) + Vector((0, 0, -0.20 * smooth(0, 0.5, t))) for t in np.linspace(0, 1, 26)]
-    guts.append(tube(f"gut{q}", [Vector((x.x, x.y, max(x.z, size))) for x in points], [size * (1 + 0.2 * math.sin(t * 34 + waves[0])) for t in np.linspace(0, 1, 26)], 9))
+    points = [p0 + away * (long * t) + side * (0.055 * math.sin(t * 9 + waves[0]) * min(1, t * 3)) + Vector((0, 0, -0.16 * smooth(0, 0.5, t))) for t in np.linspace(0, 1, 22)]
+    guts.append(tube(f"gut{q}", [Vector((x.x, x.y, max(x.z, size))) for x in points], [size * (1 + 0.2 * math.sin(t * 34 + waves[0])) for t in np.linspace(0, 1, 22)], 8))
 cords, guts = merge("cords", cords), merge("guts", guts)
 # Bare spines along three of the backs, sinking into the mass.
 spines = []
-for i in (0, 2, 5):
+BARE = (0, 5, 7)
+for i in BARE:
     tree = surface(next(o for n, q, o, *_ in parts if n == "body" and q == i))
     b = BODIES[i]
     turns, at = pose_of(b)
@@ -280,8 +304,8 @@ z = Zombie("hive", {**joints, "head": joints["head"]}, size=4096)
 z.height = 1.8
 z.names = []
 # Bones: one heavy root, then for each body a chest, neck, head with a face, and two arms.
-bones = {"hips": (None, Vector((0, 0.45, 0.60)), Vector((0, 0.45, 0.80)))}
-for i in range(6):
+bones = {"hips": (None, Vector((0, 0, 0.45)), Vector((0, 0, 0.65)))}
+for i in range(HEADS):
     e = END(i)
     q = lambda n: joints[n + e]
     bones[f"chest{e}"] = ("hips", q("chest"), q("neck"))
@@ -293,9 +317,6 @@ for i in range(6):
     for s in "lr":
         for n, parent, end in (("arm", "chest", "forearm"), ("forearm", f"arm_{s}", "hand"), ("hand", f"forearm_{s}", "grip")):
             bones[f"{n}_{s}{e}"] = (f"{parent}{e}", joints[f"{n}_{s}{e}"], joints[f"{end}_{s}{e}"])
-for s in SPARE:
-    for n, parent, end in (("arm", "hips", "forearm"), ("forearm", f"arm_back_{s}", "hand"), ("hand", f"forearm_back_{s}", "grip")):
-        bones[f"{n}_back_{s}"] = (parent, joints[f"{n}_back_{s}"], joints[f"{end}_back_{s}"])
 z.skeleton = lambda: make_skeleton("hive", bones)
 ORDER = list(bones)
 MASS = {"hips", "spine_1", "spine_2"}
@@ -314,9 +335,7 @@ def give_weights(arm, tweak=None):
                 w = old[:, col(n)]
                 if w.max() < 1e-4:
                     continue
-                if i >= 6:
-                    target = f"{n[:-2]}_back_{n[-1]}"
-                elif n in MASS:
+                if n in MASS:
                     target = "hips"
                 elif n.startswith(("spine", "shoulder")):
                     target = f"chest{END(i)}"
@@ -341,9 +360,9 @@ def give_weights(arm, tweak=None):
             p = coords(obj.data)
             for i, (*c, r) in enumerate(wounds):  # the skin of the mass stretches after the bodies
                 d = np.linalg.norm(p - np.array(c), axis=1)
-                pull = 0.75 * smooth(r * 2.3, r * 0.8, d) * (1 - t[:, [index[f"chest{END(q)}"] for q in range(6)]].sum(1))
+                pull = 0.75 * smooth(r * 2.3, r * 0.8, d) * (1 - t[:, [index[f"chest{END(q)}"] for q in range(HEADS)]].sum(1))
                 t[:, index[f"chest{END(i)}"]] += pull
-            t[:, index["hips"]] = 1 - t[:, [index[f"chest{END(q)}"] for q in range(6)]].sum(1)
+            t[:, index["hips"]] = 1 - t[:, [index[f"chest{END(q)}"] for q in range(HEADS)]].sum(1)
             near_mass[name] = (p, t)
         set_weights(obj, z.names, t) if name in near_mass else None
     points, tables = np.vstack([p for p, _ in near_mass.values()]), np.vstack([t for _, t in near_mass.values()])
@@ -354,7 +373,7 @@ def give_weights(arm, tweak=None):
 
 z.give_weights = give_weights
 own_weights = {}
-COUNT = {"body": 5200, "hands": 1148, "head": 3470, "eyes": 480}
+OFF = ("head", "nape", "eyes", "hair", "headstump")  # what comes off with the head
 for n, i, o, t, share, pic in parts:
     # Nothing is needed deep inside the mass.
     if n in ("body", "shirt"):
@@ -370,72 +389,42 @@ for n, i, o, t, share, pic in parts:
         t, share = t[row], share[row]
     name = f"{n}_{i + 1}"
     own_weights[name] = (i, t, share)
-    piece = f"body_{i + 1}" if i < 6 else None
-    kind = {"shirt": "cloth", "hair": "hair", "eyes": "eyes"}.get(n, "skin")
-    density = {"body": 0.95, "hands": 1.15, "head": 2.0, "eyes": 1.6, "shirt": 0.85, "hair": 0.65}[n]
+    piece = f"{'head' if n in OFF else 'body'}_{i + 1}"
+    kind = {"shirt": "cloth", "hair": "hair", "eyes": "eyes", "neckstump": "flesh", "headstump": "flesh"}.get(n, "skin")
+    density = {"body": 0.95, "hands": 1.10, "head": 2.0, "nape": 1.2, "throat": 1.2, "eyes": 1.6, "shirt": 0.85, "hair": 0.62, "neckstump": 0.9, "headstump": 0.9}[n]
     rips = [("ball", (tuple(c), (r, r, r))) for q, c, r in RIPS if q == i] if n == "shirt" else ()
-    z.add(name, o, kind, "own", density=density, pictures=pic, piece=piece, uv="smart" if n in ("eyes", "shirt") else None, rips=rips, group="shirts" if n == "shirt" else "hairs" if n == "hair" else "common")
-z.low("mass", mass_high, 14000, "mass", "own", density=0.62, uv="smart")
+    z.add(name, o, kind, "own", density=density, pictures=pic, piece=piece, uv="smart" if n in ("eyes", "shirt", "neckstump", "headstump") else None, rips=rips, group="shirts" if n == "shirt" else "hairs" if n == "hair" else "common")
+z.low("mass", mass_high, 13000, "mass", "own", density=0.62, uv="smart")
 z.add("cords", cords, "flesh", "near", density=0.55, uv="smart")
 z.add("guts", guts, "guts", "near", density=0.50, uv="smart")
-for i in (0, 2, 5):
+for i in BARE:
     z.add(f"spine_{i + 1}", merge(f"spine_{i + 1}", [o for q, o in spines if q == i]), "bone", "near", density=0.6, uv="smart", piece=f"body_{i + 1}")
 z.notes["wounds"] = wounds
-z.notes["chins"] = [[*(joints[f"jaw{END(i)}"] + Vector((0, -0.080, -0.050)))] for i in range(6)]
+z.notes["chins"] = [[*(joints[f"jaw{END(i)}"] + Vector((0, -0.080, -0.050)))] for i in range(HEADS)]
+z.notes["turns"] = [b["turn"] for b in BODIES]
 say("parts", sum(triangles(p["obj"]) for p in z.parts.values()), "triangles")
 TINT = {"skin": (1, 1, 1)}
-for i, c in enumerate(((1.0, 1.0, 1.0), (0.98, 0.93, 0.95), (0.88, 0.92, 0.84), (1.06, 1.0, 0.92), (0.92, 0.97, 1.02), (0.96, 0.92, 0.82), (0.9, 0.9, 0.85), (1.0, 0.95, 0.9))):
-    for n in ("body", "hands", "head"):
+for i, c in enumerate(((1.0, 1.0, 1.0), (0.98, 0.93, 0.95), (0.88, 0.92, 0.84), (1.04, 0.97, 0.90), (0.92, 0.97, 1.02), (0.96, 0.92, 0.82), (1.06, 1.0, 0.92), (0.90, 0.90, 0.85), (1.0, 0.95, 0.9), (0.93, 0.98, 0.92))):
+    for n in ("body", "hands", "head", "nape", "throat"):
         TINT[f"{n}_{i + 1}"] = c
-TINT.update({"shirt_2": (0.42, 0.40, 0.36), "shirt_4": (0.16, 0.20, 0.27), "shirt_6": (0.34, 0.22, 0.13), "hair_2": (1.0, 0.8, 0.6), "hair_3": (0.5, 0.45, 0.42), "hair_5": (0.35, 0.33, 0.32), "hair_6": (0.9, 0.85, 0.8)})
+TINT.update({"shirt_2": (0.42, 0.40, 0.36), "shirt_4": (0.30, 0.09, 0.07), "shirt_7": (0.16, 0.20, 0.27), "shirt_9": (0.34, 0.22, 0.13), "shirt_10": (0.13, 0.17, 0.12),
+             "hair_2": (1.0, 0.8, 0.6), "hair_3": (0.5, 0.45, 0.42), "hair_5": (0.9, 0.85, 0.8), "hair_8": (0.35, 0.33, 0.32), "hair_9": (0.8, 0.6, 0.45)})
 OUTFITS = {"a": {"parts": list(z.parts), "tint": TINT}}
 
 
 def heave(z):
-    """Crawls on eight arms: they step in turn while the mass rolls and every body pulls its own way."""
+    """A sample of how it hangs together. The game moves it by itself: see src/zombies/hive.ts."""
     root = bones["hips"][1]
-    order = {"l": 0.0, "r": 0.5, "l_2": 0.62, "r_2": 0.18, "l_3": 0.80, "r_3": 0.34}
     clips = {}
     for clip in ("idle", "walk", "attack"):
         frames = []
-        for f in range(53):
-            t = f / 52
-            w = 2 * math.pi * t
-            going, strike = clip == "walk", max(0.0, math.sin(math.pi * min(1, max(0, (t - 0.1) / 0.7)))) if clip == "attack" else 0.0
-            force = 1.0 if going else 0.45
-            lift = Vector((0.030 * math.sin(w) * force, -0.05 * strike, (0.022 * math.sin(2 * w + 0.5) - 0.010) * force + 0.05 * strike))
-            turns = {"hips": pitch(1.6 * math.sin(2 * w) * force - 5 * strike, 3.0 * math.sin(w + 0.6) * force, 3.0 * math.sin(w) * force)}
-            at = {"hips": root + lift}
-            for i, b in enumerate(BODIES):
-                e = END(i)
-                own = 2 * math.pi * (i * 0.37)
-                live = 1.0 + (0.6 if i > 2 else 0)
-                turns[f"chest{e}"] = turns["hips"] @ pitch(3.2 * live * math.sin(w + own) + 9 * strike * (i > 2), 2.6 * live * math.sin(w + own * 1.7 + 1), 3.4 * live * math.sin(w + own * 0.6 + 2))
-                turns[f"neck{e}"] = pitch(2.5 * math.sin(w + own + 0.8), 0, 3 * math.sin(w + own))
-                turns[f"head{e}"] = pitch(3.5 * math.sin(w + own + 1.4) - 5 * strike, 5 * math.sin(w + own * 1.3), 5 * math.sin(w + own + 0.6))
-                at[f"chest{e}"] = at["hips"] + turns["hips"] @ (joints[f"chest{e}"] - root)
-                for s in "lr":
-                    names = [f"{n}_{s}{e}" for n in ("arm", "forearm", "hand")]
-                    rest = [joints[n] for n in names]
-                    start = at[f"chest{e}"] + turns[f"chest{e}"] @ (rest[0] - joints[f"chest{e}"])
-                    goal = rest[2].copy()
-                    if goal.z < 0.25:
-                        back, up = cycle(t + order[s + e], 0.68) if going else (0.5, 0.0)
-                        goal += Vector((0, (back - 0.5) * 0.24, 0.11 * up))
-                        turns[names[2]] = pitch(-38 * up, 0, 0)
-                    else:
-                        goal += Vector((0.035 * math.sin(w + own), -0.030 * math.sin(2 * w + own) - 0.16 * strike, 0.045 * math.sin(w + own + 1.2)))
-                        turns[names[2]] = pitch(12 * math.sin(2 * w + own), 0, 9 * math.sin(w + own))
-                    elbow = rest[1] - (rest[0] + rest[2]) / 2
-                    turns[names[0]], turns[names[1]], *_ = reach(rest, start, goal, elbow)
-            for s in SPARE:
-                names = [f"{n}_back_{s}" for n in ("arm", "forearm", "hand")]
-                rest = [joints[n] for n in names]
-                start = at["hips"] + turns["hips"] @ (rest[0] - root)
-                back, up = cycle(t + (0.25 if s == "l" else 0.75), 0.68) if going else (0.5, 0.0)
-                turns[names[0]], turns[names[1]], *_ = reach(rest, start, rest[2] + Vector((0, (back - 0.5) * 0.24, 0.11 * up)), rest[1] - (rest[0] + rest[2]) / 2)
-                turns[names[2]] = pitch(-30 * up, 0, 0)
-            frames.append((turns, {"hips": lift}))
+        for f in range(5):
+            w = f / 4 * 2 * math.pi
+            force = {"idle": 1, "walk": 2, "attack": 3}[clip]
+            turns = {"hips": pitch(force * math.sin(w), force * math.cos(w), 0)}
+            for i in range(HEADS):
+                turns[f"head{END(i)}"] = pitch(3 * math.sin(w + i), 0, 4 * math.sin(w + i * 2))
+            frames.append((turns, {"hips": Vector((0, 0, 0.01 * force * math.sin(w)))}))
         clips[clip] = frames
     return clips
 
@@ -443,7 +432,7 @@ def heave(z):
 if "shape" in sys.argv:
     CLAY["mass"], CLAY["guts"] = (0.52, 0.30, 0.27, 1), (0.6, 0.35, 0.32, 1)
     z.joints["head"] = Vector((0, 0, 1.0))
-    preview(z, OUTFITS["a"]["parts"], "_a", head=1.5)
+    preview(z, OUTFITS["a"]["parts"], "_a", head=1.9)
     say("previews")
 else:
-    z.finish(OUTFITS, clips=heave, targets=(20000,), limit=78000, margin=0.0025)
+    z.finish(OUTFITS, clips=heave, targets=(30000,), limit=105000, margin=0.0020)

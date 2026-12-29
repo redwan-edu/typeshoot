@@ -44,10 +44,10 @@ export function puppetOf(kind: ZombieKind, seed: number): Puppet {
   const root = new THREE.Group();
   root.add(skeleton.bones.find((b) => !(b.parent instanceof THREE.Bone))!);
   const bone = (name: string) => skeleton.bones.find((b) => b.name === name)!;
-  const heads = skeleton.bones.filter((b) => /^word/.test(b.name)).map((b) => b.name.slice(4)).sort();
+  const heads = skeleton.bones.filter((b) => /^word/.test(b.name)).map((b) => b.name.slice(4)).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
   const body = {
     root, rig: new Rig(skeleton), outfit: 'a', pieces: new Map(), setDetail: () => {}, shade: () => {}, tear: () => { throw new Error('no parts'); },
-    look: { uSeed: { value: 0 }, uBurnCount: { value: 0 }, uGlow: { value: 1 }, uFrost: { value: 0 }, uEaten: { value: 0 }, uCracks: { value: 0 }, uAsh: { value: 0 }, uFlash: { value: new THREE.Vector2() }, uBurns: { value: [] }, uBurnSizes: { value: [] } }, spots: [], whereIs: () => {},
+    look: { uSeed: { value: 0 }, uBurnCount: { value: 0 }, uGlow: { value: 1 }, uFrost: { value: 0 }, uEaten: { value: 0 }, uCracks: { value: 0 }, uSoaked: { value: 0 }, uAsh: { value: 0 }, uFlash: { value: new THREE.Vector2() }, uBurns: { value: [] }, uBurnSizes: { value: [] } }, spots: [], whereIs: () => {},
     heads: heads.map((end) => ({ head: bone(`head${end}`), jaw: bone(`jaw${end}`), eyes: [], word: bone(`word${end}`) })),
   } as unknown as ZombieBody;
   return new Puppet({ name: kind, take: () => body, giveBack: () => {} } as unknown as ZombieModel, moves, seeded(seed));

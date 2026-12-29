@@ -65,7 +65,10 @@ export class Ribbons {
             float glow = exp( - away * away * 5.0 ) - 0.0067;
             vec3 light = vColour * mix( core, core + 0.03 * max( glow, 0.0 ), uHalo ) + vec3( core * core * dot( vColour, vec3( 0.12 ) ) );
             gl_FragColor = vec4( light, 1.0 );`
-              : 'gl_FragColor = vec4( vColour, smoothstep( 1.0, 0.55, away ) );'}
+              : `// A round, wet thread: dark at its edges, with a line of light along one side.
+            float round = sqrt( max( 0.0, 1.0 - away * away ) );
+            float shine = exp( - 40.0 * ( vAt.y - 0.38 ) * ( vAt.y - 0.38 ) ) * round;
+            gl_FragColor = vec4( vColour * ( 0.35 + 0.7 * round + 1.0 * shine ), smoothstep( 1.0, 0.6, away ) );`}
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
           }`,

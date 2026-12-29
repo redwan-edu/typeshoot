@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DIFFICULTIES, FIRST_MEETING, MASTERS, POWERS, STRIKES, TIERS, ZOMBIES, type ZombieKind } from '../src/config/tuning';
-import { intervalAt, masterAt } from '../src/core/arrivals';
+import { BREAK, countOf, levelOf, reachedBy } from '../src/config/levels';
+import { DIFFICULTIES, FIRST_MEETING, HIVE, MASTERS, POWERS, STRIKES, ZOMBIES, type ZombieKind } from '../src/config/tuning';
+import { intervalIn } from '../src/core/arrivals';
+import { WORDS_BY_GRADE } from '../src/typing/grades';
 import { Simulation, makeZombie, wordsLeft, type GameEvent } from '../src/core/simulation';
 import { readBests } from '../src/score/bestScore';
 import { STEP, seeded, watch } from './bot';
@@ -14,6 +16,8 @@ type Of<T extends GameEvent['type']> = Extract<GameEvent, { type: T }>;
 function withZombies(...list: About[]): Simulation {
   const sim = new Simulation(seeded(1));
   sim.spawningOff = true;
+  // Reloading has its own tests.
+  sim.guns.rounds.sniper = 1000;
   sim.zombies = list.map((z, i) => makeZombie({ id: 100 + i, kind: 'walker', word: 'dark', distance: 10, attackIn: 99, ...z }));
   return sim;
 }
@@ -28,113 +32,189 @@ const pass = (sim: Simulation, seconds: number, each?: () => void) => {
 const events = <T extends GameEvent['type']>(sim: Simulation, what: T) => sim.takeEvents().filter((e): e is Of<T> => e.type === what);
 const finish = (sim: Simulation, id: number) => type(sim, sim.zombies.find((z) => z.id === id)!.words[0]!.text);
 
-describe('tiers', () => {
-  it('follow from kills, and words keep coming faster', () => {
-    const sim = new Simulation(seeded(1));
-    const at = [0, 14, 15, 34, 35, 59, 60, 89, 90, 129, 130, 500].map((kills) => ((sim.kills = kills), sim.tier + 1));
-    expect(at).toEqual([1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]);
-    let before = Infinity;
-    for (let kills = 0; kills < 300; kills++) {
-      sim.kills = kills;
-      const now = intervalAt(kills, sim.tier);
-      expect(now).toBeLessThanOrEqual(before);
-      // No sudden jump: never more than a sixth quicker from one kill to the next.
-      if (before < Infinity) expect(now / before).toBeGreaterThan(0.83);
-      before = now;
+/** Starts in this level, and nothing can hurt you. */
+function inLevel(level: number, seed = 1): Simulation {
+  const sim = new Simulation(seeded(seed));
+  sim.skipTo(level);
+  sim.damageOff = true;
+  return sim;
+}
+
+describe('levels', () => {
+  it('bring more zombies, harder words and less time from one to the next', () => {
+    expect(levelOf(1)).toMatchObject({ grades: [1, 1], masters: [] });
+    for (let n = 2; n <= 40; n++) {
+      const [before, now] = [levelOf(n - 1), levelOf(n)];
+      expect(now.zombies, `level ${n}`).toBeGreaterThan(before.zombies);
+      expect(now.crowd).toBeGreaterThanOrEqual(before.crowd);
+      expect(now.interval).toBeLessThanOrEqual(before.interval);
+      expect(now.grades[0] + now.grades[1]).toBeGreaterThanOrEqual(before.grades[0] + before.grades[1]);
+      if (n <= 10) expect(now.grades[1] + now.grades[0]).toBeGreaterThan(before.grades[0] + before.grades[1]);
     }
   });
 
+  it('end with one tall master in level 3, two in level 4, the round one in level 5, and more and more of both after that', () => {
+    expect([1, 2, 3, 4, 5].map((n) => levelOf(n).masters)).toEqual([[], [], ['conductor'], ['conductor', 'conductor'], ['hive']]);
+    let before = 1;
+    for (let n = 6; n <= 13; n++) {
+      const { masters } = levelOf(n);
+      expect(new Set(masters)).toEqual(new Set(['conductor', 'hive']));
+      expect(masters.length).toBeGreaterThanOrEqual(before);
+      before = masters.length;
+    }
+    expect([6, 7, 9, 10, 11].map((n) => levelOf(n).masters.length)).toEqual([2, 3, 4, 5, 6]);
+  });
+
   it('are 25% slower on Easy and 25% faster on Hard', () => {
-    const [easy, normal, hard] = DIFFICULTIES.map((d) => 1 / intervalAt(20, 1, d));
+    const [easy, normal, hard] = DIFFICULTIES.map((d) => 1 / intervalIn(2, d));
     expect(easy! / normal!).toBeCloseTo(0.75);
     expect(hard! / normal!).toBeCloseTo(1.25);
   });
 
-  it('brings a new word at the pace of the tier, and counts every word of a zombie', () => {
-    const arrivals = (kills: number) => {
-      const sim = new Simulation(seeded(3));
-      sim.kills = kills;
-      const list: { at: number; words: number }[] = [];
-      let last = 0;
-      pass(sim, 24, () => {
-        for (const z of sim.zombies) if (z.id > last) list.push({ at: sim.time, words: wordsLeft(z) }), (last = z.id);
-        sim.damageOff = true;
-        if (sim.zombies.length > 8) sim.zombies.shift();
+  it('are cleared when everyone is dead, and the next one begins after a short break in which nobody comes', () => {
+    const happened: { what: string; level: number; time: number; kills: number }[] = [];
+    let since = Infinity;
+    const { sim } = watch(3, 60, (s) => {
+      for (const e of s.takeEvents()) if (e.type === 'level' || e.type === 'cleared') happened.push({ what: e.type, level: e.level, time: s.time, kills: s.kills });
+      const last = happened.at(-1);
+      since = last?.what === 'cleared' ? s.time - last.time : Infinity;
+      if (since < Infinity) expect(s.zombies.length).toBe(0);
+      const { killed, total } = s.progress;
+      expect(killed).toBe(s.kills - happened.filter((h) => h.what === 'cleared' && h.level < s.level).reduce((sum, h) => sum + countOf(levelOf(h.level)), 0));
+      expect(killed).toBeLessThanOrEqual(total);
+    });
+    expect(happened.slice(0, 7).map(({ what, level }) => `${what} ${level}`)).toEqual(['level 1', 'cleared 1', 'level 2', 'cleared 2', 'level 3', 'cleared 3', 'level 4']);
+    expect(sim.cleared).toBe(sim.level - 1);
+    let sum = 0;
+    for (const [i, { what, level, time, kills }] of happened.entries()) {
+      if (what === 'cleared') expect(kills).toBe((sum += countOf(levelOf(level))));
+      else if (i > 0) expect(time - happened[i - 1]!.time).toBeCloseTo(BREAK.lasts, 1);
+    }
+  });
+
+  it('can be told from the kills alone, which is all the leaderboard gets to know', () => {
+    expect([0, 7, 8, 19, 20, 34, 35, 52, 53].map((kills) => reachedBy(kills).level)).toEqual([1, 1, 2, 2, 3, 3, 4, 4, 5]);
+    expect(reachedBy(35).masters).toBe(1);
+    expect(reachedBy(53).masters).toBe(3);
+  });
+
+  it('use words of their own grades', () => {
+    for (const level of [1, 2, 5, 9]) {
+      const sim = inLevel(level, level);
+      const [from, to] = levelOf(level).grades;
+      const fits = new Set(WORDS_BY_GRADE.slice(from - 1, to).flat());
+      const seen = new Set<string>();
+      pass(sim, 60, () => {
+        for (const z of sim.zombies) if (z.kind === 'walker') seen.add(z.words[0]!.text);
+        if (sim.zombies.length > 3) sim.zombies.shift();
       });
-      return list;
-    };
-    const walkers = arrivals(0);
-    for (let i = 1; i < walkers.length; i++) expect(walkers[i]!.at - walkers[i - 1]!.at).toBeCloseTo(TIERS[0]!.interval, 1);
-    const sim = new Simulation(seeded(3));
-    sim.kills = 100;
+      expect(seen.size).toBeGreaterThan(2);
+      for (const word of seen) expect(fits.has(word), `${word} in level ${level}`).toBe(true);
+    }
+  });
+
+  it('never put more regular zombies on the platform than they allow', () => {
+    for (const level of [1, 2, 4]) {
+      const sim = inLevel(level);
+      let most = 0;
+      pass(sim, 60, () => {
+        most = Math.max(most, sim.zombies.length);
+        // Nobody gets to you: after every strike they would hold back for a moment.
+        for (const z of sim.zombies) z.distance = Math.max(z.distance, 9);
+      });
+      expect(most).toBe(levelOf(level).crowd);
+    }
+  });
+
+  it('bring words at their own pace, and count every word of a zombie', () => {
+    const sim = inLevel(1, 3);
+    const list: number[] = [];
+    let last = 0;
+    pass(sim, 24, () => {
+      for (const z of sim.zombies) if (z.id > last) list.push(sim.time), (last = z.id);
+      if (sim.zombies.length > 2) sim.zombies.shift();
+    });
+    expect(list.length).toBeGreaterThan(4);
+    for (let i = 1; i < list.length; i++) expect(list[i]! - list[i - 1]!).toBeCloseTo(levelOf(1).interval, 1);
     sim.spawn('brute', 'tunnel');
-    expect(wordsLeft(sim.zombies[0]!)).toBe(3);
+    expect(wordsLeft(sim.zombies.at(-1)!)).toBe(3);
   });
 });
 
 describe('who arrives', () => {
-  it('lets every type out of the tunnel alone the first time, and in its own tier', () => {
+  it('lets every type out of the tunnel alone the first time, and never before its own level', () => {
     for (const seed of [1, 2, 3]) {
       const { seen } = watch(seed, 125);
       const kinds = Object.keys(ZOMBIES).filter((k) => !ZOMBIES[k as ZombieKind].master) as ZombieKind[];
       for (const kind of kinds) {
         const i = seen.findIndex((s) => s.kind === kind);
         expect(i, kind).toBeGreaterThanOrEqual(0);
-        const tier = TIERS.filter((t) => seen[i]!.kills >= t.fromKills).length - 1;
-        expect(tier, kind).toBeGreaterThanOrEqual(ZOMBIES[kind].tier);
+        expect(seen[i]!.level, kind).toBeGreaterThanOrEqual(ZOMBIES[kind].level);
         if (kind === 'walker') continue;
         const before = seen[i]!.time - seen[i - 1]!.time;
         expect(before, `${kind} after the one before it`).toBeGreaterThanOrEqual(0.9);
       }
     }
-    // Nobody follows a newcomer for a while, however fast words come.
-    const sim = new Simulation(seeded(9));
-    sim.kills = 15;
-    sim.damageOff = true;
-    pass(sim, 30);
-    const [first, second] = sim.zombies.filter((z) => z.id <= 2).sort((a, b) => a.id - b.id);
-    expect(first!.kind).toBe('runner');
-    expect(second).toBeDefined();
   });
 
   it('keeps five seconds clear on both sides of a newcomer that is still alive', () => {
-    const sim = new Simulation(seeded(4));
-    sim.damageOff = true;
-    const times = new Map<number, number>();
-    const kinds = new Map<number, ZombieKind>();
+    const sim = inLevel(2, 4);
+    const [first, second, third] = [new Map<number, number>(), new Map<number, ZombieKind>(), new Set<ZombieKind>(['walker'])];
     pass(sim, 60, () => {
-      if (sim.time > 9 && sim.kills === 0) sim.kills = 15;
-      for (const z of sim.zombies) if (!times.has(z.id)) times.set(z.id, sim.time), kinds.set(z.id, z.kind);
+      for (const z of sim.zombies) if (!first.has(z.id)) first.set(z.id, sim.time), second.set(z.id, z.kind);
+      // Whoever has been met may go, so that there is room.
+      const old = sim.zombies.findIndex((z) => sim.time - first.get(z.id)! > 12);
+      if (old >= 0) sim.zombies.splice(old, 1);
     });
-    const id = [...kinds].find(([, kind]) => kind === 'runner')![0];
-    expect(times.get(id)! - times.get(id - 1)!).toBeGreaterThanOrEqual(FIRST_MEETING.before - 0.05);
-    expect(times.get(id + 1)! - times.get(id)!).toBeGreaterThanOrEqual(FIRST_MEETING.after - 0.05);
+    const ids = [...first.keys()].sort((a, b) => a - b);
+    let newcomers = 0;
+    ids.forEach((id, i) => {
+      const kind = second.get(id)!;
+      if (third.has(kind) || ids[i + 1] === undefined) return;
+      third.add(kind);
+      newcomers++;
+      if (i > 0) expect(first.get(id)! - first.get(ids[i - 1]!)!).toBeGreaterThanOrEqual(FIRST_MEETING.before - 0.05);
+      expect(first.get(ids[i + 1]!)! - first.get(id)!).toBeGreaterThanOrEqual(FIRST_MEETING.after - 0.05);
+    });
+    expect(newcomers).toBe(2);
   });
 
-  it('sends The Conductor at 35 kills, The Hive at 90, and then both in turn every 50 kills from 140', () => {
-    expect([0, 1, 2, 3, 4].map(masterAt)).toEqual([
-      { kills: 35, kind: 'conductor' }, { kills: 90, kind: 'hive' }, { kills: 140, kind: 'conductor' }, { kills: 190, kind: 'hive' }, { kills: 240, kind: 'conductor' },
-    ]);
-    let alone = 0;
-    const { seen } = watch(5, 200, (sim) => {
-      const master = sim.zombies.find((z) => ZOMBIES[z.kind].master);
-      // Nobody joins a master.
-      if (master && sim.zombies.some((z) => z.id > master.id)) alone++;
-    });
-    expect(alone).toBe(0);
-    const masters = seen.filter((s) => ZOMBIES[s.kind].master);
-    expect(masters.map((s) => s.kind)).toEqual(['conductor', 'hive', 'conductor', 'hive']);
-    masters.forEach((s, i) => {
-      expect(s.kills).toBeGreaterThanOrEqual(masterAt(i).kills);
-      expect(s.kills).toBeLessThan(masterAt(i).kills + 9);
-    });
+  it('sends the masters at the end of a level, several of them together as long as there is room', () => {
+    for (const [level, seed] of [[3, 1], [4, 2], [5, 3], [6, 4], [7, 5]] as const) {
+      const sim = inLevel(level, seed);
+      const came: ZombieKind[] = [];
+      let [together, last, hushes] = [0, 0, 0];
+      const waited = new Map<number, number>();
+      pass(sim, 220, () => {
+        if (sim.level !== level) return;
+        for (const z of sim.zombies) {
+          if (z.id > last) {
+            last = z.id;
+            waited.set(z.id, sim.time);
+            if (ZOMBIES[z.kind].master) came.push(z.kind);
+            // Nobody else comes any more.
+            else expect(came).toEqual([]);
+          }
+        }
+        hushes += events(sim, 'hush').length;
+        const here = (kind: ZombieKind) => sim.zombies.filter((z) => z.kind === kind).length;
+        expect(here('conductor')).toBeLessThanOrEqual(MASTERS.together.conductor);
+        expect(here('hive')).toBeLessThanOrEqual(MASTERS.together.hive);
+        together = Math.max(together, here('conductor') + here('hive'));
+        const old = sim.zombies.findIndex((z) => sim.time - waited.get(z.id)! > (ZOMBIES[z.kind].master ? 20 : 5));
+        if (old >= 0) sim.zombies.splice(old, 1);
+      });
+      expect(came.slice(0, levelOf(level).masters.length), `level ${level}`).toEqual(levelOf(level).masters);
+      expect(hushes).toBeGreaterThanOrEqual(1);
+      expect(together).toBe(levelOf(level).masters.length);
+    }
   });
 
   it('waits with a type that cannot be drawn yet', () => {
     const sim = new Simulation(seeded(5), { ready: (kind) => kind === 'walker' || kind === 'crawler' });
+    sim.skipTo(5);
     sim.damageOff = true;
-    sim.kills = 100;
-    pass(sim, 60, () => sim.zombies.length > 8 && sim.zombies.shift());
+    pass(sim, 40, () => sim.zombies.length > 6 && sim.zombies.shift());
     expect(new Set(sim.zombies.map((z) => z.kind))).toEqual(new Set(['walker', 'crawler']));
   });
 
@@ -168,9 +248,7 @@ describe('zombies with several words', () => {
   });
 
   it('The Conductor speaks a sentence, fills in the spaces, and darkens the station after each section', () => {
-    const sim = new Simulation(seeded(2));
-    sim.spawningOff = true;
-    sim.zombies = [makeZombie({ id: 1, kind: 'walker', word: 'zone', distance: 9 })];
+    const sim = withZombies({ word: 'zone', distance: 9 });
     sim.spawn('conductor', 'tunnel');
     const boss = sim.zombies.find((z) => z.kind === 'conductor')!;
     const sentence = [boss.words[0]!.text, ...boss.coming];
@@ -193,24 +271,30 @@ describe('zombies with several words', () => {
     expect(sim.typing.correct).toBe(sentence.join('').replaceAll(' ', '').length);
   });
 
-  it('The Hive has a word on each of six heads, typed in any order, and is thrown back two metres each time', () => {
-    const sim = new Simulation(seeded(3));
-    sim.spawningOff = true;
+  it('The Hive has a word on each of ten heads, typed in any order, and is thrown back a little each time', () => {
+    const sim = withZombies();
+    sim.damageOff = true;
     sim.kills = 90;
     sim.spawn('hive', 'tunnel');
     const hive = sim.zombies[0]!;
-    hive.distance = 9;
-    expect(hive.words.map((w) => w.head)).toEqual([0, 1, 2, 3, 4, 5]);
-    expect(new Set(hive.words.map((w) => w.text[0])).size).toBe(6);
-    for (const head of [3, 0, 5, 1, 4]) {
+    hive.distance = 12;
+    // It doesn't throw anything meanwhile, so there is no word of a shield among them.
+    hive.attackIn = 9;
+    expect(hive.words.map((w) => w.head)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(new Set(hive.words.map((w) => w.text[0])).size).toBe(10);
+    for (let left = 9; left > 0; left--) {
       const at = hive.distance;
-      type(sim, hive.words.find((w) => w.head === head)!.text);
-      expect(events(sim, 'wounded')).toMatchObject([{ head, left: hive.words.length }]);
-      pass(sim, 1);
-      expect(hive.distance - at).toBeCloseTo(MASTERS.recoil, 1);
+      // Any that you can read will do, so it need not be the nearest.
+      const { word } = sim.targets().at(-1)!;
+      type(sim, word.text);
+      expect(events(sim, 'wounded')).toMatchObject([{ head: word.head, left }]);
+      expect(hive.words.some((w) => w.head === word.head)).toBe(false);
+      hive.attackIn = 9;
+      pass(sim, HIVE.recoil.lasts);
+      expect(hive.distance - at).toBeCloseTo(HIVE.recoil.by, 1);
     }
-    expect(hive.words.map((w) => w.head)).toEqual([2]);
-    type(sim, hive.words[0]!.text);
+    pass(sim, 3, () => {});
+    type(sim, sim.targets()[0]!.word.text);
     expect(sim.kills).toBe(91);
   });
 

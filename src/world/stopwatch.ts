@@ -1,47 +1,55 @@
 import type * as THREE from 'three';
-import { nextFrame } from './gentleTextures';
 
-/** Pictures drawn for one measurement, and milliseconds that all measurements may take together. */
-const PICTURES = 4;
-const PATIENCE = 900;
+/** Pictures between two measurements. */
+const EVERY = 5;
 
 /**
- * Milliseconds the graphics card needs for one picture. Browsers that don't tell are timed from the outside,
- * which also counts the work of the processor.
+ * Tells how long the graphics card needs for a picture. The answer comes a few pictures later, because the card works
+ * on its own. Not every browser allows it: then `time` stays null.
  */
-export async function timePicture(renderer: THREE.WebGLRenderer, draw: () => void): Promise<{ time: number; exact: boolean }> {
-  const gl = renderer.getContext() as WebGL2RenderingContext;
-  const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2') as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null;
-  const drawSome = () => {
-    for (let i = 0; i < PICTURES; i++) draw();
-  };
-  const exactly = async (): Promise<number> => {
-    const query = gl.createQuery()!;
-    gl.beginQuery(timer!.TIME_ELAPSED_EXT, query);
-    drawSome();
-    gl.endQuery(timer!.TIME_ELAPSED_EXT);
-    let time = Infinity;
-    for (let waited = 0; waited < 60 && time === Infinity; waited++) {
-      await nextFrame();
-      if (gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) time = (gl.getQueryParameter(query, gl.QUERY_RESULT) as number) / 1e6;
-    }
+export class CardClock {
+  /** Milliseconds for one of the last pictures. */
+  time: number | null = null;
+  private readonly gl: WebGL2RenderingContext;
+  private readonly timer: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null;
+  private waiting: WebGLQuery | null = null;
+  private running = false;
+  private pictures = 0;
+
+  constructor(renderer: THREE.WebGLRenderer) {
+    this.gl = renderer.getContext() as WebGL2RenderingContext;
+    this.timer = this.gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  }
+
+  /** Call before drawing, and `stop` after it. */
+  start(): void {
+    const { gl, timer } = this;
+    if (!timer) return;
+    if (this.waiting) this.look(this.waiting);
+    if (this.waiting || this.pictures++ % EVERY > 0) return;
+    this.waiting = gl.createQuery();
+    if (!this.waiting) return;
+    gl.beginQuery(timer.TIME_ELAPSED_EXT, this.waiting);
+    this.running = true;
+  }
+
+  stop(): void {
+    if (this.running) this.gl.endQuery(this.timer!.TIME_ELAPSED_EXT);
+    this.running = false;
+  }
+
+  /** Forgets what it knows, because something else is drawn from now on. */
+  forget(): void {
+    this.time = null;
+  }
+
+  private look(query: WebGLQuery): void {
+    const { gl } = this;
+    if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return;
+    const time = (gl.getQueryParameter(query, gl.QUERY_RESULT) as number) / 1e6;
+    // The card was busy with something else in between.
+    if (!gl.getParameter(this.timer!.GPU_DISJOINT_EXT) && time > 0) this.time = time;
     gl.deleteQuery(query);
-    return gl.getParameter(timer!.GPU_DISJOINT_EXT) || time <= 0 ? Infinity : time;
-  };
-  const roughly = async (): Promise<number> => {
-    await nextFrame();
-    const from = performance.now();
-    drawSome();
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    return performance.now() - from;
-  };
-  // A card that was half asleep needs a while to wake up, so only the fastest one counts.
-  const fastest = async (measure: () => Promise<number>): Promise<number> => {
-    const started = performance.now();
-    let best = Infinity;
-    for (let i = 0; i < 3 || (i < 12 && performance.now() - started < PATIENCE); i++) best = Math.min(best, await measure());
-    return best / PICTURES;
-  };
-  const time = timer ? await fastest(exactly) : Infinity;
-  return time < Infinity ? { time, exact: true } : { time: await fastest(roughly), exact: false };
+    this.waiting = null;
+  }
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Drawing } from './preparing';
 
 /** Sizes of the blurred copies, compared to the screen. */
 const SIZES = [1 / 4, 1 / 8, 1 / 16, 1 / 32] as const;
@@ -189,6 +190,12 @@ export class Film {
     (uniforms.uGun!.value as THREE.Vector3).set(gun?.x ?? 0, gun?.y ?? 0, gun ? 1 : 0);
     this.draw(renderer, develop, null);
     renderer.autoClear = autoClear;
+  }
+
+  /** What it draws with all its effects, or without them, to be prepared. */
+  drawings(rich: boolean): Drawing[] {
+    const sheet = (what: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null): Drawing => ({ what: new THREE.Mesh(this.quad.geometry, what), camera: this.camera, scene: this.scene, to });
+    return rich ? [sheet(this.pick, this.small[0]!), sheet(this.shrink, this.small[1]!), sheet(this.spread, this.glow[0]!), sheet(this.develop, null)] : [sheet(this.thin, null)];
   }
 
   private draw(renderer: THREE.WebGLRenderer, what: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null): void {

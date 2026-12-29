@@ -295,7 +295,10 @@ class Shapes:
         for loop, at in zip(f.loops, ((0, 1), (1, 1), (1, 0), (0, 0))):
             loop[uv].uv = at
 
-    def build(self, name):
+    def build(self, name, origin=None):
+        """With an origin, the part turns and moves around that point in the game."""
+        if origin is not None:
+            bmesh.ops.translate(self.bm, verts=self.bm.verts, vec=-Vector(origin))
         bmesh.ops.recalc_face_normals(self.bm, faces=[f for f in self.bm.faces if len(f.verts) != 4 or f.calc_area() > 0])
         me = bpy.data.meshes.new(name)
         self.bm.to_mesh(me)
@@ -306,6 +309,8 @@ class Shapes:
         bpy.context.scene.collection.objects.link(o)
         only(o)
         bpy.ops.object.shade_auto_smooth(angle=math.radians(35))
+        if origin is not None:
+            o.location = origin
         return o
 
 
@@ -732,6 +737,82 @@ def place(objects, origin, scale, turn=Matrix()):
     return m
 
 
+def cartridge(s, at, long, radius, brass, copper):
+    """One round, pointing forwards. `at` is the middle of its back end."""
+    r = radius
+    case = [(r * 0.8, 0), (r, 0.0012), (r, 0.0028), (r * 0.86, 0.0036), (r * 0.86, 0.0052), (r, 0.0064), (r * 0.94, long * 0.56), (r * 0.66, long * 0.64), (r * 0.64, long * 0.72)]
+    s.lathe(case, brass, at, 24)
+    s.lathe([(r * 0.62, long * 0.70), (r * 0.62, long * 0.76), (r * 0.52, long * 0.86), (r * 0.30, long * 0.95), (0.0004, long)], copper, at, 24)
+
+
+def build_sniper_parts(gun):
+    """The big rifle gets a well with a box magazine that comes out, and a bolt on the left that you can pull."""
+    steel = plain("part_steel", (0.040, 0.042, 0.045), 0.9, 0.40)
+    tin = plain("part_tin", (0.17, 0.175, 0.165), 0.75, 0.42)
+    band = plain("part_band", (0.55, 0.27, 0.03), 0.1, 0.5)
+    dark = plain("part_dark", (0.006, 0.006, 0.007), 0.2, 0.7)
+    bright = plain("part_bright", (0.36, 0.36, 0.37), 1.0, 0.28)
+    brass = plain("part_brass", (0.60, 0.36, 0.11), 1.0, 0.28)
+    copper = plain("part_copper", (0.42, 0.17, 0.08), 1.0, 0.30)
+    # The curved guard in front of the trigger makes room for the magazine.
+    pts = points_of(gun)
+    doomed = []
+    for part in loose_parts(gun):
+        low, high = pts[part].min(axis=0), pts[part].max(axis=0)
+        if 0.14 < low[1] < 0.17 and high[1] > 0.6:
+            doomed += [i for i in part if pts[i][1] < 0.334 and pts[i][2] < -0.012]
+    drop_points(gun, doomed)
+    y, wide, long = 0.222, 0.040, 0.130
+    s = Shapes()
+    s.box((0, 0.3335, -0.0165), (0.029, 0.008, 0.021), steel, 0.0015)
+    for side in (-1, 1):
+        s.box((side * (wide / 2 - 0.0025), y, -0.012), (0.005, long, 0.030), steel, 0.0014)
+        s.box((side * (wide / 2 - 0.0012), y, -0.0255), (0.0062, long + 0.004, 0.0052), steel, 0.0016)
+        for dy in (-0.045, 0.045):
+            s.knob((side * wide / 2, y + dy, -0.008), (side, 0, 0), [(0.0034, 0), (0.0034, 0.0012), (0.0024, 0.0018)], bright, 6)
+    for end in (-1, 1):
+        s.box((0, y + end * (long / 2 - 0.003), -0.012), (wide, 0.006, 0.030), steel, 0.0014)
+        s.box((0, y + end * (long / 2 - 0.0015), -0.0255), (wide + 0.001, 0.007, 0.0052), steel, 0.0016)
+    s.box((0, y, -0.0165), (0.031, long - 0.010, 0.003), dark, 0)
+    # The slot in which the bolt runs.
+    s.box((-0.0252, 0.131, 0.074), (0.0024, 0.082, 0.0170), dark, 0.0008)
+    for dz in (-0.0092, 0.0092):
+        s.box((-0.0258, 0.131, 0.074 + dz), (0.0040, 0.088, 0.0026), steel, 0.0008)
+    for dy in (-0.0425, 0.0425):
+        s.box((-0.0258, 0.131 + dy, 0.074), (0.0040, 0.0030, 0.0200), steel, 0.0008)
+    well = s.build("well")
+
+    s = Shapes()
+    s.box((0, y, -0.056), (0.0285, 0.112, 0.092), tin, 0.0026)
+    s.box((0, y, -0.0785), (0.0290, 0.1125, 0.0090), band, 0.0012)
+    s.box((0, y, -0.1055), (0.0350, 0.121, 0.0075), steel, 0.0022)
+    s.box((0, y - 0.052, -0.098), (0.0315, 0.012, 0.010), steel, 0.0016)
+    for side in (-1, 1):
+        for z in (-0.041, -0.090):
+            s.box((side * 0.0143, y, z), (0.0030, 0.100, 0.0034), tin, 0.0010)
+        # Through these you see how many are left.
+        for i in range(5):
+            s.knob((side * 0.0136, y - 0.030, -0.0440 - i * 0.0072), (side, 0, 0), [(0.0032, 0), (0.0032, 0.0018), (0.0024, 0.0019), (0.0023, 0.0004)], bright, 16)
+            s.knob((side * 0.0132, y - 0.030, -0.0440 - i * 0.0072), (side, 0, 0), [(0.0023, 0), (0.0023, 0.0015), (0.0001, 0.0018)], brass, 16)
+        s.box((side * 0.0110, y - 0.012, -0.0085), (0.0040, 0.076, 0.0075), tin, 0.0012)
+    cartridge(s, (0.0012, y - 0.054, -0.0050), 0.107, 0.0088, brass, copper)
+    magazine = s.build("magazine", (0, y, -0.060))
+
+    s = Shapes()
+    axis = Vector((-0.0245, 0.160, 0.074))
+    s.knob(axis + Vector((0, -0.030, 0)), (0, 1, 0), [(0.0040, 0), (0.0062, 0.0015), (0.0062, 0.0330), (0.0050, 0.0345)], bright, 28)
+    way = Vector((-1, 0, -0.62)).normalized()
+    s.knob(axis, way, [(0.0046, 0), (0.0040, 0.008), (0.0036, 0.026), (0.0046, 0.029)], steel, 20)
+    ball = [(0.0088 * math.sin(a), 0.0088 - 0.0088 * math.cos(a)) for a in np.linspace(0.45, math.pi - 0.05, 12)]
+    s.knob(axis + way * 0.027, way, ball, steel, 28)
+    bolt = s.build("bolt", axis)
+
+    s = Shapes()
+    s.box((0, 0.1535, -0.0290), (0.018, 0.0045, 0.020), bright, 0.0014, (0.25, 0, 0))
+    catch = s.build("catch", (0, 0.1535, -0.020))
+    return [well, magazine, bolt, catch]
+
+
 def make_sniper():
     parts = {o.name.split("_")[0]: o for o in load("peacemaker")}
     # The file holds two guns. This is the one with the long silencer. Its sights make room for the scope.
@@ -769,7 +850,7 @@ def make_sniper():
     left = {"lumps": front, "at": (-0.018, 0.375, 0.004), "thumb_side": (0, 1, 0), "palm": (0.62, 0, 0.78), "yaw": -34, "elbow": (-0.36, 0.0, -0.33),
             "thumb": (-0.026, 0.435, 0.064), "wraps": ("index", "middle", "ring", "pinky"), "round": -0.012}
     return {
-        "support": left, "well": (-0.024, 0.155, 0.055), "objects": [gun, scope, screen], "lumps": lumps, "rake": -13, "trigger": at(-1.32, -0.13), "thumb": at(-1.60, -0.02) + Vector((-0.034, 0, 0)),
+        "support": left, "pull": (0, 0, -1), "objects": [gun, scope, screen, *build_sniper_parts(gun)], "lumps": lumps, "rake": -13, "trigger": at(-1.32, -0.13), "thumb": at(-1.60, -0.02) + Vector((-0.034, 0, 0)),
         "muzzle": at(5.97, 0.25), "sight": {"height": height, "back": at(-1.98, 0).y - 0.0062}, "vents": at(1.6, 0.45),
     }
 
@@ -849,8 +930,11 @@ def age_laser(gun):
         image.pack()
 
 
-def build_laser_parts(at, scale):
-    """What the laser rifle gets on top: an energy cell you can look into, vents that glow when it is hot, a lens, a reflex sight and a closed rear."""
+def build_laser_parts(at, scale, pts):
+    """
+    What the laser rifle gets on top: an energy cell you can look into and take out, vents under a lid that glow when it
+    is hot, switches, rings that focus the lens, a bar of light that shows the charge, a reflex sight and a closed rear.
+    """
     steel = plain("laser_steel", (0.045, 0.047, 0.05), 0.9, 0.36)
     black = plain("laser_black", (0.012, 0.012, 0.013), 0.3, 0.5)
     bright = plain("laser_bright", (0.30, 0.30, 0.31), 1.0, 0.32)
@@ -859,32 +943,102 @@ def build_laser_parts(at, scale):
     hot = plain("laser_heat", (0.9, 0.2, 0.02), 0.0, 0.5)
     glass = plain("sight_glass", (0.6, 0.8, 0.85), 0, 0.05, 0.12)
     mark = plain("sight_mark", (0.9, 0.05, 0.03), 0, 0.5, 0.99)
-    s = Shapes()
+    red = plain("laser_red", (0.42, 0.018, 0.010), 0.1, 0.42)
+    amber = plain("laser_amber", (0.62, 0.27, 0.03), 0.1, 0.42)
+    status = plain("status", (0.1, 0.9, 0.2), 0, 0.5)
+    charge = plain("charge", (0.1, 0.8, 0.9), 0, 0.5, 0.99)
+    moving = []
 
     # The energy cell, on the left at the top. Between two steel collars you look at what glows inside.
+    s = Shapes()
     y0, z = at(-2.74, 0).y, at(0, 6.03).z
     x, r = -0.495 * scale, 0.42 * scale
     where = (x, y0, z)
     f = scale / 0.06
-    s.knob(where, (0, 1, 0), [(0.004, 0), (0.0105, 0.0015), (0.0165, 0.006), (0.0212, 0.014), (r - 0.001, 0.026), (r, 0.036)], steel, 40)
-    s.knob(where, (0, 1, 0), [(r - 0.0012, 0.036), (r - 0.0012, 0.058)], drab, 40)
-    for y in (0.036, 0.047, 0.058, 0.100):
+    # Its rear end, which you see most: a knob in a ring of light, and a thick rim.
+    s.knob(where, (0, 1, 0), [(0.0002, 0.0015), (0.0078, 0.0022), (0.0092, 0.0040), (0.0092, 0.0150)], steel, 32)
+    s.knob(where, (0, 1, 0), [(0.0092, 0.0105), (0.0182, 0.0105)], core, 40)
+    s.knob(where, (0, 1, 0), [(0.0180, 0.0120), (0.0180, 0.0060), (0.0215, 0.0068), (r - 0.001, 0.0120), (r, 0.0180), (r, 0.0360)], steel, 40)
+    for i in range(3):
+        a = i / 3 * 2 * math.pi + 0.5
+        s.box((x + 0.0136 * math.cos(a), y0 + 0.0090, z + 0.0136 * math.sin(a)), (0.0095, 0.0030, 0.0030), bright, 0.0006, (0, -a, 0))
+    s.knob(where, (0, 1, 0), [(r - 0.0012, 0.036), (r - 0.0012, 0.044)], drab, 40)
+    for y in (0.036, 0.044, 0.100):
         s.knob(where, (0, 1, 0), [(r - 0.002, y - 0.0005), (r + 0.0012, y + 0.0006), (r + 0.0012, y + 0.0036), (r - 0.002, y + 0.0047)], steel, 40)
-    s.knob(where, (0, 1, 0), [(r - 0.005, 0.0610), (r - 0.005, 0.1005)], core, 40)
+    s.knob(where, (0, 1, 0), [(r - 0.005, 0.0470), (r - 0.005, 0.1005)], core, 40)
     for i in range(6):
         a = i / 6 * 2 * math.pi + 0.3
-        s.box((x + (r - 0.0022) * math.cos(a), y0 + 0.081, z + (r - 0.0022) * math.sin(a)), (0.0034, 0.041, 0.0034), bright, 0.0008, (0, -a, 0))
-    s.knob(where, (0, 1, 0), [(r - 0.001, 0.104), (r - 0.0025, 0.112), (0.0165, 0.1155), (0.0165, 0.1235), (0.0135, 0.1255), (0.0135, 0.138), (0.0095, 0.1405)], steel, 40)
-    # The clamp that holds it.
-    s.box((x * 0.62, y0 + 0.049, at(0, 5.98).z), (0.020, 0.011, 0.020), steel, 0.0015)
+        s.box((x + (r - 0.0022) * math.cos(a), y0 + 0.074, z + (r - 0.0022) * math.sin(a)), (0.0034, 0.055, 0.0034), bright, 0.0008, (0, -a, 0))
+    s.knob(where, (0, 1, 0), [(r - 0.001, 0.104), (r - 0.0025, 0.112), (0.0165, 0.1155), (0.0165, 0.1185), (0.0125, 0.1195)], steel, 40)
+    s.knob(where, (0, 1, 0), [(0.0085, 0.119), (0.0085, 0.1215), (0.0070, 0.1225)], bright, 24)
+    moving.append(s.build("cell", (x, y0 + 0.075, z)))
 
-    # Vents along the top, right of the cable.
+    # What it lies in: a socket in front, a clamp, and a dark bed with two contacts.
+    s = Shapes()
+    s.knob(where, (0, 1, 0), [(0.0150, 0.1195), (0.0178, 0.1205), (0.0178, 0.1265), (0.0135, 0.1285), (0.0135, 0.138), (0.0095, 0.1405)], steel, 40)
+    s.knob(where, (0, 1, 0), [(0.0100, 0.1192), (0.0100, 0.1199)], core, 24)
+    s.box((x * 0.62, y0 + 0.049, at(0, 5.98).z), (0.020, 0.011, 0.020), steel, 0.0015)
+    s.box((x * 0.52, y0 + 0.066, z - 0.004), (0.024, 0.098, 0.030), black, 0.003)
+    for dy in (0.030, 0.092):
+        s.box((x * 0.52 - 0.0122, y0 + dy, z - 0.002), (0.0014, 0.0090, 0.0170), bright, 0.0005)
+    s.box((x * 0.52 - 0.0121, y0 + 0.061, z - 0.002), (0.0012, 0.040, 0.0030), core, 0)
+    # The light that tells whether it is locked: on the socket, and at the rear where you look.
+    s.knob((x, y0 + 0.124, z + 0.0165), (0, 0, 1), [(0.0062, 0), (0.0062, 0.0026), (0.0050, 0.0034)], steel, 24)
+    s.knob((x, y0 + 0.124, z + 0.0190), (0, 0, 1), [(0.0044, 0), (0.0040, 0.0022), (0.0024, 0.0036), (0.0003, 0.0041)], status, 24)
+
+    # Vents along the top, right of the cable, under a lid on a hinge.
     top = at(0, 6.09).z
-    for i in range(7):
-        y = at(0.35 + i * 0.46, 0).y
-        s.box((0.011, y, top + 0.0004), (0.029, 0.0165, 0.0030), steel, 0.0009)
-        s.box((0.011, y, top + 0.0016), (0.022, 0.0090, 0.0014), black, 0)
-        s.box((0.011, y, top + 0.0024), (0.020, 0.0046, 0.0006), hot, 0)
+    ys = [at(0.35 + i * 0.46, 0).y for i in range(7)]
+    middle, whole, step = (ys[0] + ys[-1]) / 2, ys[-1] - ys[0] + 0.024, ys[1] - ys[0]
+    s.box((0.011, middle, top + 0.0002), (0.030, whole, 0.0022), black, 0.0006)
+    for y in ys:
+        s.box((0.011, y, top + 0.0015), (0.0235, 0.0125, 0.0008), hot, 0)
+    for end in (-1, 1):
+        s.knob((0.0275, middle + end * (whole / 2 - 0.004), top + 0.0030), (0, 1, 0), [(0.0026, -0.004), (0.0026, 0.004)], bright, 14)
+    lid = Shapes()
+    for lx, w in ((0.0245, 0.0040), (-0.0020, 0.0050)):
+        lid.box((lx, middle, top + 0.0032), (w, whole, 0.0032), steel, 0.0008)
+    for i in range(8):
+        lid.box((0.011, ys[0] + (i - 0.5) * step, top + 0.0032), (0.027, step - 0.0085, 0.0030), steel, 0.0008)
+    lid.box((-0.0046, middle, top + 0.0034), (0.0036, 0.020, 0.0026), bright, 0.0008)
+    moving.append(lid.build("lid", (0.0275, middle, top + 0.0030)))
+
+    # The switch that throws the cell out, on the side below it, and the one that cools everything down.
+    side = pick(pts, y=(y0 - 0.01, y0 + 0.07), z=(z - 0.060, z - 0.030))[:, 0].min()
+    b = Shapes()
+    b.box((side - 0.0030, y0 + 0.030, z - 0.044), (0.0060, 0.024, 0.0120), red, 0.0018)
+    for i in range(3):
+        b.box((side - 0.0062, y0 + 0.024 + i * 0.006, z - 0.044), (0.0010, 0.0016, 0.0090), black, 0.0003)
+    moving.append(b.build("eject", (side, y0 + 0.030, z - 0.044)))
+    s.box((side - 0.0008, y0 + 0.030, z - 0.044), (0.0022, 0.031, 0.0180), steel, 0.0009)
+    front_side = pick(pts, y=(0.195, 0.235), z=(at(0, 5.2).z, at(0, 5.9).z))[:, 0].min()
+    button = Vector((front_side, 0.215, at(0, 5.62).z))
+    s.knob(button, (-1, 0, 0), [(0.0125, 0), (0.0125, 0.0024), (0.0112, 0.0034), (0.0098, 0.0034)], steel, 32)
+    b = Shapes()
+    b.knob(button, (-1, 0, 0), [(0.0092, 0), (0.0092, 0.0070), (0.0080, 0.0084), (0.0002, 0.0088)], amber, 32)
+    moving.append(b.build("reset", button))
+
+    # Beside the cable lies a glass tube with the lenses that focus the beam. They glide along it.
+    tube = Vector((front_side + 0.0125, 0.226, at(0, 6.12).z + 0.0085))
+    long = 0.082
+    for dy in (0, long):
+        s.knob(tube + Vector((0, dy - 0.004, 0)), (0, 1, 0), [(0.0085, 0), (0.0122, 0.0008), (0.0122, 0.0072), (0.0085, 0.0080)], steel, 32)
+        s.box(tube + Vector((0, dy, -0.0095)), (0.015, 0.007, 0.010), steel, 0.0012)
+    for a in (-0.3, math.pi / 2 + 0.6, math.pi + 0.3):
+        s.box(tube + Vector((0.0112 * math.cos(a), long / 2, 0.0112 * math.sin(a))), (0.0016, long, 0.0016), bright, 0.0004)
+    for name, places in (("focus", (0.040,)), ("focus2", (0.016, 0.064))):
+        b = Shapes()
+        for dy in places:
+            b.lathe([(0.0078, dy - 0.0022), (0.0102, dy - 0.0016), (0.0102, dy + 0.0016), (0.0078, dy + 0.0022)], bright, tube, 28, closed=False)
+            b.lathe([(0.0001, dy + 0.0018), (0.0040, dy + 0.0014), (0.0079, dy), (0.0040, dy - 0.0014), (0.0001, dy - 0.0018)], core, tube, 28, closed=False)
+        moving.append(b.build(name, tube))
+    print("LASER side", side, front_side, "top", top, "cell", where, "tube", tube)
+
+    # The bar of light floats beside the sight, over a small projector.
+    b = Shapes()
+    low_z = z + r + 0.0115
+    b.plate([(x - 0.030, y0 + 0.040, low_z), (x + 0.014, y0 + 0.040, low_z), (x + 0.014, y0 + 0.040, low_z + 0.0125), (x - 0.030, y0 + 0.040, low_z + 0.0125)], charge)
+    moving.append(b.build("charge"))
 
     # The rear was an empty box.
     rear, mid = at(-3.02, 0).y, at(0, 5.65).z
@@ -893,7 +1047,7 @@ def build_laser_parts(at, scale):
     for sx in (-1, 1):
         for sz in (-1, 1):
             s.knob((sx * 0.46 * scale, rear - 0.0025, mid + sz * 0.34 * scale), (0, -1, 0), [(0.0031, 0), (0.0031, 0.0016), (0.0022, 0.0022)], bright, 6)
-    s.box((0, rear - 0.0056, mid + 0.004), (0.020, 0.0010, 0.0032), core, 0)
+    s.box((0, rear - 0.0056, mid + 0.004), (0.022, 0.0010, 0.0042), status, 0)
 
     # The lens it fires from, in the middle of the front.
     front, bore = at(5.20, 0).y, at(0, 5.45).z
@@ -920,7 +1074,7 @@ def build_laser_parts(at, scale):
     s.lathe([(0.0050, 0), (0.00465, 0.00001)], mark, (0, y + 0.0136, eye), 40, closed=False)
     for a in (0, math.pi / 2, math.pi):
         s.box((0.0062 * math.cos(a), y + 0.0136, eye - 0.0062 * math.sin(a)), (0.0024, 0.00002, 0.0003), mark, 0, (0, a, 0))
-    return s.build("fittings"), eye, y - 0.0235
+    return [s.build("fittings"), *moving], eye, y - 0.0235
 
 
 def make_blaster():
@@ -967,8 +1121,8 @@ def make_blaster():
     middle = turn @ top.lerp(foot, 0.50)
     m = place([gun], middle, scale, Matrix.Rotation(math.pi / 2, 3, "Z"))
     at = lambda x, z, side=0.0: m @ Vector((x, side, z))
-    fittings, eye, back = build_laser_parts(at, scale)
     pts = points_of(gun)
+    fittings, eye, back = build_laser_parts(at, scale, pts)
     receiver = pick(pts, y=(at(-3.0, 0).y, at(-0.9, 0).y), z=(at(0, 4.95).z, at(0, 6.0).z))
     lumps = [Lump(np.array([m @ p for p in handle_points])), Lump(receiver)]
     fore = pick(pts, y=(at(0.95, 0).y, at(3.35, 0).y), z=(at(0, 4.4).z, at(0, 5.12).z))
@@ -976,7 +1130,7 @@ def make_blaster():
     left = {"lumps": [Lump(fore), Lump(barrel)], "at": (-0.014, at(2.1, 0).y, at(0, 4.62).z), "thumb_side": (0, 1, 0), "palm": (0.50, 0, 0.86), "yaw": -34, "elbow": (-0.36, 0.0, -0.33),
             "thumb": (-0.034, at(2.9, 0).y, at(0, 5.12).z), "wraps": ("index", "middle", "ring", "pinky"), "round": 0.0}
     return {
-        "support": left, "well": tuple(at(-1.2, 5.2, 0.62)), "objects": [gun, fittings], "lumps": lumps, "rake": -26, "trigger": at(-2.32, 4.1), "thumb": at(-2.75, 4.85) + Vector((-0.024, 0, 0)),
+        "support": left, "pull": (-0.86, 0, 0.51), "objects": [gun, *fittings], "lumps": lumps, "rake": -26, "trigger": at(-2.32, 4.1), "thumb": at(-2.75, 4.85) + Vector((-0.024, 0, 0)),
         "muzzle": at(5.42, 5.45), "sight": {"height": eye, "back": back}, "vents": at(1.8, 6.15),
     }
 
@@ -984,8 +1138,8 @@ def make_blaster():
 def make_pistol():
     parts = {o.data.materials[0].name.split(".")[0]: o for o in load("pistol")}
     clear = [parts.pop(n) for n in ("Glass", "Reticle")]
-    moving = {"Slide": "slide", "RearSight": "slide", "Trigger": "trigger"}
-    counts = {"gun": 17000, "slide": 6000, "trigger": 700}
+    moving = {"Slide": "slide", "RearSight": "slide", "Trigger": "trigger", "Mag_Metal": "magazine", "Mag_Follower": "magazine", "Mag_Polymer": "magazine"}
+    counts = {"gun": 16000, "slide": 6000, "trigger": 700, "magazine": 1800}
     groups = {}
     for name, o in parts.items():
         groups.setdefault(moving.get(name, "gun"), []).append(o)
@@ -1027,12 +1181,55 @@ def make_pistol():
     trigger = pieces[names.index("trigger")]
     trigger.data.transform(Matrix.Translation(-at(0.018, 0.1)))
     trigger.location = at(0.018, 0.1)
+    # The magazine slides along the grip, which leans back this far. On top of it lies the next round.
+    pull = Vector((0, -0.42, -1)).normalized()
+    magazine = pieces[names.index("magazine")]
+    mp = points_of(magazine)[sorted({v for p in magazine.data.polygons for v in p.vertices})]
+    top = mp[(mp @ np.array(pull)) < (mp @ np.array(pull)).min() + 0.004].mean(axis=0)
+    # Bare steel above its black base plate, so that you see it in your hand.
+    magazine.data.materials.append(plain("part_tin", (0.17, 0.175, 0.165), 0.75, 0.42))
+    base = (mp @ np.array(pull)).max() - 0.017
+    for p in magazine.data.polygons:
+        if p.center.dot(pull) < base:
+            p.material_index = len(magazine.data.materials) - 1
+    # Holes along both sides show the rounds inside, and a stripe marks it as yours.
+    s = Shapes()
+    lean = math.atan2(pull.y, -pull.z)
+    brass, dark, band = plain("part_brass", (0.60, 0.36, 0.11), 1.0, 0.28), plain("part_dark", (0.006, 0.006, 0.007), 0.2, 0.7), plain("part_band", (0.55, 0.27, 0.03), 0.1, 0.5)
+    along = mp @ np.array(pull)
+    across = np.array((0, -pull.z, pull.y))
+    low = along.min()
+    for i in range(7):
+        far = low + 0.030 + i * 0.0105 if i < 6 else base - 0.0065
+        near = mp[abs(along - far) < 0.012]
+        near = near if len(near) > 3 else mp
+        centre = ((near @ across).min() + (near @ across).max()) / 2
+        width = min(abs(near[:, 0].min()), abs(near[:, 0].max()))
+        middle = Vector(np.array(pull) * far + across * centre)
+        for side in (-1, 1):
+            spot = middle + Vector((side * width, 0, 0))
+            if i == 6:
+                s.box(spot, (0.0008, (near @ across).max() - centre + 0.004, 0.0060), band, 0.0002, (lean, 0, 0))
+            else:
+                s.knob(spot, (side, 0, 0), [(0.0034, -0.0006), (0.0034, 0.0003)], dark, 20)
+                s.knob(spot, (side, 0, 0), [(0.0025, 0.0002), (0.0021, 0.0007), (0.0002, 0.0008)], brass, 20)
+    marks = s.build("marks")
+    s = Shapes()
+    cartridge(s, (0, 0, 0), 0.029, 0.0047, plain("part_brass", (0.60, 0.36, 0.11), 1.0, 0.28), plain("part_copper", (0.42, 0.17, 0.08), 1.0, 0.30))
+    round_ = s.build("round")
+    round_.data.transform(Matrix.Translation(Vector((0, top[1] - 0.0245, top[2] + 0.0012))))
+    only(magazine, round_, marks)
+    bpy.ops.object.join()
+    seat = Vector((mp.min(axis=0) + mp.max(axis=0)) / 2)
+    magazine.data.transform(Matrix.Translation(-seat))
+    magazine.location = seat
+    print("PISTOL pull", pull, "seat", seat, "size", mp.min(axis=0), mp.max(axis=0))
     lumps = [Lump(pick(pts, y=(at(0.107, 0).y, at(0.034, 0).y), z=(at(0, 0.018).z, at(0, 0.088).z))), Lump(pick(pts, y=(at(0.09, 0).y, at(-0.03, 0).y), z=(at(0, 0.104).z, at(0, 0.14).z)))]
     guard = Lump(pick(pts, y=(0.03, 0.10), z=(0.0, 0.10)))
     left = {"lumps": [lumps[0], lumps[1], guard], "over": True, "at": (-0.024, 0.012, -0.02), "thumb_side": (0, 0.42, 1), "palm": (1, 0.1, 0), "yaw": -20, "elbow": (-0.38, -0.2, -0.24),
             "thumb": (-0.028, 0.075, 0.062), "wraps": ("middle", "ring", "pinky"), "round": 0.004}
     return {
-        "support": left, "well": (0, -0.022, -0.054), "objects": [*pieces, *clear], "lumps": lumps, "rake": -17, "trigger": at(-0.002, 0.09), "thumb": at(0.016, 0.106) + Vector((-0.026, 0, 0)),
+        "support": left, "pull": tuple(pull), "objects": [*pieces, *clear], "lumps": lumps, "rake": -17, "trigger": at(-0.002, 0.09), "thumb": at(0.016, 0.106) + Vector((-0.026, 0, 0)),
         "muzzle": at(-0.12, 0.128), "sight": {"height": at(0, 0.1512).z, "back": at(0.0615, 0).y}, "vents": at(-0.06, 0.145),
     }
 
@@ -1227,7 +1424,7 @@ def main():
         entry = {
             "wrist": bone_to_game(wrist), "fingers": {n: quat(q) for n, q in turns.items()},
             "left": {"wrist": bone_to_game(flip(left[0])), "fingers": {left_name(arms, n): quat((q.x, -q.y, -q.z, q.w)) for n, q in left[1].items()}},
-            "well": to_game(weapon["well"]), "muzzle": to_game(weapon["muzzle"]), "vents": to_game(weapon["vents"]),
+            "pull": to_game(weapon["pull"]), "muzzle": to_game(weapon["muzzle"]), "vents": to_game(weapon["vents"]),
             "sight": {"height": round(sight["height"], 5), "back": round(-sight["back"], 5)},
         }
         (WORK / f"{name}.json").write_text(json.dumps(entry), encoding="utf-8")

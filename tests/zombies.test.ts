@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { LANES } from '../src/config/tuning';
+import { HIVE, LANES } from '../src/config/tuning';
 import { LightProbes, PROBE_VALUES } from '../src/world/lightProbes';
 import { ZOMBIE_TYPES, type ZombieType, type ZombieTypeName } from '../src/zombies/zombieTypes';
 
@@ -35,7 +35,7 @@ describe.each(Object.keys(ZOMBIE_TYPES) as ZombieTypeName[])('%s model', (name) 
   it('has enough outfits and lighter versions, within the triangle limits', () => {
     expect(outfits.length).toBeGreaterThanOrEqual(master ? 1 : 3);
     expect(details.size).toBe(ZOMBIE_TYPES[name].detailFrom.length);
-    const limits = master ? [80_000, 20_500] : [40_000, 10_000, 3_000];
+    const limits = name === 'hive' ? [105_000, 27_000] : master ? [80_000, 20_500] : [40_000, 10_000, 3_000];
     for (const outfit of outfits) {
       limits.forEach((limit, detail) => {
         expect(triangles(outfit, detail)).toBeGreaterThan(0);
@@ -47,7 +47,7 @@ describe.each(Object.keys(ZOMBIE_TYPES) as ZombieTypeName[])('%s model', (name) 
 
   it('has a jaw, eyes and a place for the word on every head, and the three sample movements', () => {
     const nodes = glb.nodes.map((n) => n.name);
-    const heads = name === 'hive' ? ['', '_2', '_3', '_4', '_5', '_6'] : [''];
+    const heads = name === 'hive' ? HIVE.turns.map((_, i) => (i === 0 ? '' : `_${i + 1}`)) : [''];
     for (const head of heads) for (const bone of ['jaw', 'eye_l', 'eye_r', 'word', 'head', 'hand_l', 'hand_r']) expect(nodes).toContain(bone + head);
     const hasLegs = name !== 'crawler' && name !== 'hive';
     expect(nodes.includes('foot_l')).toBe(hasLegs);
@@ -58,7 +58,7 @@ describe.each(Object.keys(ZOMBIE_TYPES) as ZombieTypeName[])('%s model', (name) 
 
   it('has the separate parts that its death needs', () => {
     const wanted: Partial<Record<ZombieTypeName, string[]>> = {
-      armoured: ['helmet'], brute: ['arm_l'], conductor: ['lamp'], hive: ['body_1', 'body_2', 'body_3', 'body_4', 'body_5', 'body_6'],
+      armoured: ['helmet'], brute: ['arm_l'], conductor: ['lamp'], hive: HIVE.turns.flatMap((_, i) => [`body_${i + 1}`, `head_${i + 1}`]),
     };
     for (const part of wanted[name] ?? []) for (const outfit of outfits) expect(glb.meshes.map((m) => m.name)).toContain(`${name}_${outfit}_0_${part}`);
   });

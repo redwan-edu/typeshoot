@@ -53,6 +53,15 @@ export function tidy(saved: unknown, prefersCalm = false): Settings {
   };
 }
 
+/** Goes up when an old choice should be made anew. 2: Automatic can now go up as well as down, so everybody starts with it. */
+const REVISION = 2;
+
+/** Drops what was chosen under other circumstances. */
+export function bringUpToDate(saved: unknown): unknown {
+  if (typeof saved !== 'object' || saved === null || (saved as { revision?: unknown }).revision === REVISION) return saved;
+  return { ...saved, quality: 'auto' };
+}
+
 /** Whether anything was ever chosen in this browser. */
 export function hasSettings(): boolean {
   try {
@@ -69,12 +78,12 @@ export function loadSettings(): Settings {
   } catch {
     // Storage can be blocked or damaged. The defaults still work.
   }
-  return tidy(saved, matchMedia('(prefers-reduced-motion: reduce)').matches);
+  return tidy(bringUpToDate(saved), matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
 export function saveSettings(settings: Settings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(settings));
+    localStorage.setItem(KEY, JSON.stringify({ ...settings, revision: REVISION }));
   } catch {
     // Without storage the settings simply last until the page closes.
   }

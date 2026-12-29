@@ -40,7 +40,7 @@ describe('walking', () => {
     }
   });
 
-  it('stops the Spitter at 12 metres, The Conductor at 8, and gives The Hive about 40 seconds from 20 metres', () => {
+  it('stops the Spitter at 12 metres, The Conductor at 8, and gives The Hive about 40 seconds from 20 metres until it rears up', () => {
     for (const [kind, stop] of [['spitter', 12], ['conductor', 8]] as const) {
       const sim = new Simulation(seeded(5));
       sim.spawningOff = sim.damageOff = true;
@@ -49,11 +49,11 @@ describe('walking', () => {
       expect(sim.zombies[0]!.distance).toBeCloseTo(stop, 1);
     }
     const sim = new Simulation(seeded(5));
-    sim.spawningOff = true;
+    sim.spawningOff = sim.damageOff = true;
     sim.zombies = [makeZombie({ id: 1, kind: 'hive', word: 'dark' })];
     while (sim.zombies[0]!.distance > 20) sim.update(STEP);
     const seen = sim.time;
-    while (sim.zombies[0]!.doing.name !== 'striking' && sim.time < 120) sim.update(STEP);
+    while (sim.zombies[0]!.doing.name !== 'breaching' && sim.time - seen < 120) sim.update(STEP);
     expect(sim.time - seen).toBeGreaterThan(36);
     expect(sim.time - seen).toBeLessThan(43);
   });
@@ -115,6 +115,24 @@ describe('walking', () => {
         }
         if (sim.zombies.length > 8) sim.zombies.shift();
       }
+    }
+  });
+
+  it.each([[['conductor', 'hive']], [['conductor', 'conductor', 'hive']]] as const)('lets %s share the platform: The Hive rolls past, and nobody stands inside anyone', (masters) => {
+    for (let seed = 1; seed <= 8; seed++) {
+      const sim = new Simulation(seeded(seed * 97));
+      sim.spawningOff = sim.damageOff = true;
+      let touching = 0;
+      let next = 0;
+      for (let t = 0; t < 90 && !sim.zombies.some((z) => z.doing.name === 'breaching'); t += STEP) {
+        if (next < masters.length && t >= next * 5 && sim.spawn(masters[next]!, 'tunnel')) next++;
+        sim.update(STEP);
+        touching = deepestOverlap(sim.zombies) > TOUCH ? touching + STEP : 0;
+        if (touching >= 0.3) expect.fail(`seed ${seed}: two of them in one place at ${t.toFixed(1)} s`);
+      }
+      expect(next).toBe(masters.length);
+      const hive = sim.zombies.find((z) => z.kind === 'hive')!;
+      expect(hive.doing.name, `seed ${seed}, at ${hive.distance.toFixed(1)} m`).toBe('breaching');
     }
   });
 

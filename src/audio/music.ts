@@ -1,4 +1,4 @@
-import { THEMES, type Note, type Theme, type ThemeName, type Voice } from './themes';
+import { LAYERS, LEAD, fileOf, levels, longOf, sceneOf, type LayerName, type Scene, type ThemeName } from './score';
 
 export interface MusicState {
   /** What should play. Null is silence. */
@@ -9,275 +9,181 @@ export interface MusicState {
   muffled: number;
 }
 
-/** One theme that plays, or fades away. */
+/** One layer that plays. */
+interface Track {
+  readonly source: AudioBufferSourceNode;
+  readonly fader: GainNode;
+  /** Where its fader is going. */
+  level: number;
+  /** It has been silent since then. */
+  silent: number;
+}
+
+/** One scene with its layers, all on the same clock. */
 interface Deck {
-  readonly theme: Theme;
+  readonly scene: Scene;
   readonly bus: GainNode;
-  step: number;
-  /** When its next step begins. */
-  next: number;
+  readonly began: number;
+  readonly tracks: Map<LayerName, Track>;
   /** When it has faded away. */
   until: number;
 }
 
-/** Seconds you hold a weapon before the music changes, so that skipping through all three doesn't start three themes. */
-const SETTLES = 0.45;
-/** Seconds a theme takes to fade away. */
-const FADES = 1.8;
-/** Seconds of music that are planned ahead. A slow frame never makes it stumble. */
-const AHEAD = 0.25;
+type Loader = (name: LayerName | 'arrives') => Promise<AudioBuffer>;
 
-/** Music made of oscillators and noise, note by note, like all other sounds. Every kind of weapon has its own. */
+/** Seconds you hold a weapon before the music changes, so that skipping through all three doesn't stir it up. */
+const SETTLES = 0.45;
+/** Seconds a scene takes to fade away. */
+const FADES = 2.4;
+/** How quickly a layer comes and goes: after three times as long it is there. */
+const GLIDES = 0.5;
+/** Seconds a layer runs on in silence before it is stopped. */
+const RESTS = 4;
+/** Samples per second of the recordings. Nothing is gained by more, and it saves memory. */
+const RATE = 32000;
+
+const fetchLayer: Loader = async (name) => {
+  const answer = await fetch(fileOf(name));
+  if (!answer.ok) throw new Error(`${fileOf(name)}: ${answer.status}`);
+  return new OfflineAudioContext(2, 1, RATE).decodeAudioData(await answer.arrayBuffer());
+};
+
+/** Plays the score: layers that always run side by side, turned up and down by what happens. */
 export class Music {
   private readonly out: GainNode;
   private readonly muffle: BiquadFilterNode;
-  private readonly echo: GainNode;
-  private readonly noise: AudioBuffer;
-  private readonly dirt: WaveShaperNode;
+  private readonly buffers = new Map<LayerName | 'arrives', AudioBuffer | Promise<AudioBuffer | null> | null>();
   private decks: Deck[] = [];
-  private current: Theme | null = null;
-  private wanted: Theme | null = null;
+  private current: ThemeName | null = null;
+  private wanted: ThemeName | null = null;
   private wantedFor = 0;
   private heat = 0;
 
-  constructor(private readonly context: BaseAudioContext, private readonly random: () => number = Math.random, to: AudioNode = context.destination) {
+  constructor(private readonly context: BaseAudioContext, to: AudioNode = context.destination, private readonly fetchOne: Loader = fetchLayer) {
     const c = context;
     this.out = c.createGain();
     this.muffle = c.createBiquadFilter();
     this.muffle.type = 'lowpass';
     this.muffle.frequency.value = 18000;
+    // Only holds back the moments in which all drums come together.
     const limit = c.createDynamicsCompressor();
-    limit.threshold.value = -16;
-    limit.ratio.value = 5;
+    limit.threshold.value = -9;
+    limit.knee.value = 8;
+    limit.ratio.value = 6;
     limit.attack.value = 0.004;
-    limit.release.value = 0.2;
+    limit.release.value = 0.25;
     this.muffle.connect(limit).connect(this.out).connect(to);
-
-    // Every repeat is darker and quieter than the last.
-    this.echo = c.createGain();
-    const late = c.createDelay(1);
-    late.delayTime.value = 0.38;
-    const dark = c.createBiquadFilter();
-    dark.type = 'lowpass';
-    dark.frequency.value = 2100;
-    const again = c.createGain();
-    again.gain.value = 0.42;
-    this.echo.connect(late).connect(dark).connect(again).connect(late);
-    dark.connect(this.muffle);
-
-    this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate);
-    const samples = this.noise.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) samples[i] = random() * 2 - 1;
-    this.dirt = c.createWaveShaper();
-    this.dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 5) * 0.7);
   }
 
   set volume(value: number) {
-    this.out.gain.setTargetAtTime(value * 0.72, this.context.currentTime, 0.05);
+    this.out.gain.setTargetAtTime(value * 1.15, this.context.currentTime, 0.05);
   }
 
-  /** Call every frame. `ahead` is how much is planned. */
-  update({ theme: name, heat, muffled }: MusicState, dt: number, ahead = AHEAD): void {
+  /** Loads everything these themes need, or all there is, one after another. */
+  async ready(themes?: readonly ThemeName[]): Promise<void> {
+    const names = themes ? LAYERS.filter((name) => themes.some((theme) => levels(theme, 1)[name])) : [...LAYERS, 'arrives' as const];
+    for (const name of names) await this.load(name);
+  }
+
+  private load(name: LayerName | 'arrives'): AudioBuffer | Promise<AudioBuffer | null> | null {
+    let buffer = this.buffers.get(name);
+    if (buffer === undefined) {
+      buffer = this.fetchOne(name).catch((error: unknown) => {
+        // Without this layer the others still play.
+        console.warn(error);
+        return null;
+      });
+      this.buffers.set(name, buffer);
+      void buffer.then((loaded) => this.buffers.set(name, loaded));
+    }
+    return buffer;
+  }
+
+  private loaded(name: LayerName | 'arrives'): AudioBuffer | null {
+    const buffer = this.load(name);
+    return buffer instanceof Promise ? null : buffer;
+  }
+
+  /** Call every frame. */
+  update({ theme, heat, muffled }: MusicState, dt: number): void {
     const now = this.context.currentTime;
-    const theme = name && THEMES[name];
     if (theme !== this.wanted) {
       this.wanted = theme;
       this.wantedFor = 0;
     }
     this.wantedFor += dt;
     if (this.wanted !== this.current && (this.wantedFor >= SETTLES || !this.current || !this.wanted)) this.change(this.wanted, now);
-    this.heat += (heat - this.heat) * (1 - Math.exp(-dt / 2.2));
+    this.heat += (heat - this.heat) * (1 - Math.exp(-dt / 1.8));
     this.muffle.frequency.setTargetAtTime(18000 * (300 / 18000) ** muffled, now, 0.15);
     this.decks = this.decks.filter((deck) => {
       if (now < deck.until) return true;
+      for (const { source } of deck.tracks.values()) source.stop();
       deck.bus.disconnect();
       return false;
     });
-    for (const deck of this.decks) this.plan(deck, now, Math.min(now + ahead, deck.until));
+    for (const deck of this.decks) if (deck.until === Infinity && this.current) this.mix(deck, levels(this.current, this.heat), now);
   }
 
-  private change(theme: Theme | null, now: number): void {
+  private change(theme: ThemeName | null, now: number): void {
+    const [before, scene] = [this.current && sceneOf(this.current), theme && sceneOf(theme)];
+    this.current = theme;
+    if (scene === before) return;
     for (const deck of this.decks) {
       if (deck.until < Infinity) continue;
       deck.until = now + FADES;
-      deck.bus.gain.setTargetAtTime(0, now, FADES / 5);
+      deck.bus.gain.setTargetAtTime(0, now, FADES / 6);
     }
-    this.current = theme;
-    if (!theme) return;
+    if (!scene) return;
     const bus = this.context.createGain();
-    bus.gain.setValueAtTime(0, now);
-    bus.gain.setTargetAtTime(theme.level, now, (theme.enters ?? 0.6) / 2.4);
+    bus.gain.value = 1;
     bus.connect(this.muffle);
-    this.decks.push({ theme, bus, step: 0, next: now + 0.06, until: Infinity });
+    this.decks.push({ scene, bus, began: now + 0.05, tracks: new Map(), until: Infinity });
+    // Someone big: once, on top of everything.
+    const arrives = scene === 'conductor' || scene === 'hive' ? this.loaded('arrives') : null;
+    if (!arrives) return;
+    const source = this.context.createBufferSource();
+    source.buffer = arrives;
+    source.connect(this.muffle);
+    source.start(now + 0.05);
   }
 
-  private plan(deck: Deck, now: number, until: number): void {
-    const { theme } = deck;
-    const long = 15 / theme.tempo;
-    // The computer was busy for a while: what is missed is missed.
-    while (deck.next < now) {
-      deck.next += long;
-      deck.step = (deck.step + 1) % theme.steps;
+  /** Moves the faders of a scene, and starts and stops layers as they are needed. */
+  private mix(deck: Deck, wanted: Partial<Record<LayerName, number>>, now: number): void {
+    for (const [name, level] of Object.entries(wanted) as [LayerName, number][]) {
+      if (level > 0.01 && !deck.tracks.has(name)) this.start(deck, name, now);
     }
-    for (; deck.next < until; deck.next += long) {
-      for (const note of theme.play(deck.step, this.heat)) VOICES[note.voice](this.tools(deck.bus, note, deck.next));
-      deck.step = (deck.step + 1) % theme.steps;
+    for (const [name, track] of deck.tracks) {
+      const level = wanted[name] ?? 0;
+      if (Math.abs(level - track.level) > 0.02 || (level === 0) !== (track.level === 0)) {
+        track.fader.gain.setTargetAtTime(level, now, GLIDES);
+        track.level = level;
+      }
+      if (level > 0) track.silent = now;
+      else if (now - track.silent > RESTS) {
+        track.source.stop();
+        track.fader.disconnect();
+        deck.tracks.delete(name);
+      }
     }
   }
 
-  /** What an instrument needs to play one note. */
-  private tools(bus: GainNode, note: Note, at: number): Tools {
-    const c = this.context;
-    const freq = 440 * 2 ** (((note.key ?? 69) - 69) / 12);
-    const side = c.createStereoPanner();
-    side.pan.value = note.pan ?? 0;
-    side.connect(bus);
-    const level = (gain: number, attack: number, hold: number, release: number): GainNode => {
-      const g = c.createGain();
-      g.gain.setValueAtTime(0, at);
-      g.gain.linearRampToValueAtTime(gain, at + attack);
-      if (hold > 0) g.gain.setValueAtTime(gain, at + attack + hold);
-      g.gain.exponentialRampToValueAtTime(gain * 0.001, at + attack + hold + release);
-      return g;
-    };
-    const tools: Tools = {
-      freq, gain: note.gain, long: note.long ?? 0.1,
-      wave: (type, freq, { to, glide = 0.05, gain = 1, attack = 0.002, hold = 0, release, through = [], detune = 0, shake = 0 }) => {
-        const source = c.createOscillator();
-        source.type = type;
-        source.detune.value = detune;
-        source.frequency.setValueAtTime(freq, at);
-        if (to) source.frequency.exponentialRampToValueAtTime(to, at + glide);
-        const end = at + attack + hold + release + 0.03;
-        if (shake) {
-          const wobble = c.createOscillator();
-          wobble.frequency.value = 5.1;
-          const depth = c.createGain();
-          depth.gain.setValueAtTime(0, at);
-          depth.gain.linearRampToValueAtTime(freq * shake, at + attack + hold);
-          wobble.connect(depth).connect(source.frequency);
-          wobble.start(at);
-          wobble.stop(end);
-        }
-        source.start(at);
-        source.stop(end);
-        chain(source, ...through, level(note.gain * gain, attack, hold, release), side);
-      },
-      hiss: ({ gain = 1, attack = 0.001, hold = 0, release, through = [] }) => {
-        const source = c.createBufferSource();
-        source.buffer = this.noise;
-        source.loop = true;
-        source.start(at, this.random() * 0.9);
-        source.stop(at + attack + hold + release + 0.03);
-        chain(source, ...through, level(note.gain * gain, attack, hold, release), side);
-      },
-      filter: (type, freq, { q = 0.7, to, glide = 0.1 } = {}) => {
-        const f = c.createBiquadFilter();
-        f.type = type;
-        f.Q.value = q;
-        f.frequency.setValueAtTime(freq, at);
-        if (to) f.frequency.exponentialRampToValueAtTime(to, at + glide);
-        return f;
-      },
-      dirt: () => {
-        const shaper = c.createWaveShaper();
-        shaper.curve = this.dirt.curve;
-        return shaper;
-      },
-      echo: (share) => {
-        const send = c.createGain();
-        send.gain.value = share;
-        // Behind the fader of its theme, or the echo would go on after a change.
-        side.connect(send).connect(this.echo);
-      },
-    };
-    return tools;
+  private start(deck: Deck, name: LayerName, now: number): void {
+    const buffer = this.loaded(name);
+    if (!buffer) return;
+    const [source, fader] = [this.context.createBufferSource(), this.context.createGain()];
+    const long = longOf(name);
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = LEAD;
+    source.loopEnd = LEAD + long;
+    fader.gain.value = 0;
+    source.connect(fader).connect(deck.bus);
+    // It joins where the others are.
+    const at = Math.max(deck.began, now + 0.05);
+    source.start(at, LEAD + ((at - deck.began) % long));
+    // The first layers of a scene are there with its first beat.
+    const level = at === deck.began ? levels(this.current!, this.heat)[name] ?? 0 : 0;
+    fader.gain.setValueAtTime(level, now);
+    deck.tracks.set(name, { source, fader, level, silent: now });
   }
 }
-
-interface Shape {
-  gain?: number;
-  attack?: number;
-  hold?: number;
-  release: number;
-  through?: AudioNode[];
-}
-interface Tools {
-  readonly freq: number;
-  readonly gain: number;
-  readonly long: number;
-  wave(type: OscillatorType, freq: number, shape: Shape & { to?: number; glide?: number; detune?: number; shake?: number }): void;
-  hiss(shape: Shape): void;
-  filter(type: BiquadFilterType, freq: number, more?: { q?: number; to?: number; glide?: number }): AudioNode;
-  dirt(): AudioNode;
-  echo(share: number): void;
-}
-
-function chain(...nodes: AudioNode[]): void {
-  nodes.reduce((from, to) => (from.connect(to), to));
-}
-
-/** How each instrument is made. */
-const VOICES: Record<Voice, (t: Tools) => void> = {
-  kick: ({ wave, hiss, filter }) => {
-    wave('sine', 138, { to: 43, glide: 0.07, gain: 1.1, release: 0.26 });
-    hiss({ gain: 0.25, release: 0.012, through: [filter('highpass', 1800)] });
-  },
-  snare: ({ wave, hiss, filter }) => {
-    hiss({ gain: 1, release: 0.15, through: [filter('bandpass', 2300, { q: 0.6 })] });
-    hiss({ gain: 0.35, release: 0.07, through: [filter('highpass', 5200)] });
-    wave('triangle', 215, { to: 150, gain: 0.8, release: 0.09 });
-  },
-  clap: ({ hiss, filter, echo }) => {
-    hiss({ gain: 1.1, attack: 0.008, release: 0.13, through: [filter('bandpass', 1500, { q: 1.1 })] });
-    hiss({ gain: 0.5, attack: 0.02, release: 0.05, through: [filter('bandpass', 2600, { q: 1.4 })] });
-    echo(0.14);
-  },
-  hat: ({ hiss, filter, long }) => hiss({ gain: 0.9, release: Math.min(0.09, long * 0.6), through: [filter('highpass', 7600)] }),
-  crash: ({ hiss, filter }) => hiss({ gain: 1, attack: 0.002, release: 1.9, through: [filter('highpass', 4300, { to: 2600, glide: 1.6 })] }),
-  taiko: ({ wave, hiss, filter, echo }) => {
-    wave('sine', 104, { to: 56, glide: 0.09, gain: 1.15, release: 0.42 });
-    wave('triangle', 168, { to: 84, glide: 0.05, gain: 0.3, release: 0.12 });
-    hiss({ gain: 0.35, release: 0.05, through: [filter('lowpass', 900)] });
-    echo(0.1);
-  },
-  rim: ({ wave, hiss, filter, echo }) => {
-    wave('triangle', 1720, { to: 1500, gain: 0.6, release: 0.025 });
-    hiss({ gain: 0.7, release: 0.02, through: [filter('bandpass', 3300, { q: 2 })] });
-    echo(0.3);
-  },
-  drone: ({ wave, filter, freq, long }) => {
-    const shape = { attack: Math.min(0.9, long * 0.2), hold: long * 0.7, release: long * 0.35 };
-    wave('sine', freq, { gain: 0.8, ...shape });
-    for (const detune of [-7, 8]) wave('sawtooth', freq, { gain: 0.2, detune, ...shape, through: [filter('lowpass', 150, { to: 330, glide: long * 0.6 })] });
-  },
-  pad: ({ wave, filter, freq, long }) => {
-    for (const detune of [-9, 7]) wave('sawtooth', freq, { gain: 0.4, detune, attack: long * 0.22, hold: long * 0.55, release: long * 0.4, through: [filter('lowpass', 480, { to: 1050, glide: long * 0.6 })] });
-  },
-  bass: ({ wave, filter, freq, long }) => {
-    wave('sawtooth', freq, { gain: 0.75, hold: long * 0.6, release: 0.08, through: [filter('lowpass', 1300, { q: 3, to: 240, glide: 0.11 })] });
-    wave('sine', freq, { gain: 0.6, hold: long * 0.6, release: 0.08 });
-  },
-  grit: ({ wave, filter, dirt, freq, long }) => {
-    wave('sawtooth', freq, { gain: 0.75, hold: long * 0.6, release: 0.07, through: [filter('lowpass', 900, { q: 2.5, to: 420, glide: 0.1 }), dirt()] });
-    wave('sine', freq, { gain: 0.65, hold: long * 0.6, release: 0.07 });
-  },
-  chug: ({ wave, filter, dirt, freq, long }) => {
-    for (const detune of [-6, 6]) wave('sawtooth', freq, { gain: 0.55, detune, hold: long * 0.7, release: 0.05 + long * 0.4, through: [dirt(), filter('bandpass', 900, { q: 0.5 }), filter('lowpass', long > 0.2 ? 2600 : 1500)] });
-  },
-  pluck: ({ wave, filter, freq, long, echo }) => {
-    wave('square', freq, { gain: 0.4, release: long, through: [filter('lowpass', 3300, { q: 2, to: 600, glide: long })] });
-    wave('sawtooth', freq, { gain: 0.35, detune: 9, release: long, through: [filter('lowpass', 2600, { to: 500, glide: long })] });
-    echo(0.28);
-  },
-  strings: ({ wave, filter, freq, long, echo }) => {
-    for (const detune of [-8, 0, 7]) wave('sawtooth', freq, { gain: 0.4, detune, attack: 0.018, hold: long * 0.6, release: 0.12, through: [filter('lowpass', 1500)] });
-    echo(0.14);
-  },
-  bell: ({ wave, freq, long, echo }) => {
-    wave('sine', freq, { gain: 0.8, release: long });
-    wave('sine', freq * 2.76, { gain: 0.22, release: long * 0.4 });
-    wave('sine', freq * 5.4, { gain: 0.08, release: long * 0.12 });
-    echo(0.6);
-  },
-};

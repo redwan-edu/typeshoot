@@ -55,10 +55,12 @@ The zombies move with recordings from the [100STYLE dataset](https://zenodo.org/
 
 ## Made for this game
 
-- All sounds and all music: made by the game itself while you play (`src/audio`). No recordings are used.
+- The music (`public/assets/score`): composed and mixed by `tools/score/compose.py` from the recordings under [Music](#music).
+- All other sounds: made by the game itself while you play (`src/audio`). No recordings are used.
+- The mirror images of the station (`reflections.webp`): taken in the game itself with `src/dev/photograph.ts`.
 
 - The station, train, barricade and litter: built by `tools/station.py`.
-- The rifle's scope and small screen, the power cells, and how the hands hold and move the weapons: made by `tools/arsenal.py` and the game's code.
+- The rifle's scope and small screen, its box magazine and bolt, the laser rifle's energy cell, lid, switches and lenses, and how the hands hold and move the weapons: made by `tools/arsenal.py` and the game's code.
 - All clothes and shoes, the riot pads and visor, The Conductor's coat, spikes, chain and lamp, the flesh of The Hive, spines and entrails, and all zombie textures: made by the scripts in `tools/zombies`.
 - Signs, posters and grime (`signs.webp`, `noise.png`): drawn by `tools/textures.py`. The lettering uses Arial and Georgia, saved as pictures.
 - Worn paint and scratched steel of the display and menus (`wear.webp`, `grime.webp`): made by `tools/build_hud.py`. The small signs next to the numbers are drawn in `src/ui/icons.ts`.
@@ -73,6 +75,15 @@ All of them come from Sketchfab under CC Attribution, downloaded on 28 December 
 | Laser rifle | [Fallout - Laser Rifle](https://sketchfab.com/3d-models/fallout-laser-rifle-f3ed423b373d4ff1bc4f0e0a8580deae) (fan art of a design from the Fallout games) | Solar Wayfarer |
 | Pistol | [Pistol](https://sketchfab.com/3d-models/pistol-54c52df11e164b42992a7d418d99cd3f) | SINNIK |
 | Hands, gloves and sleeves | [knife Animated](https://sketchfab.com/3d-models/knife-animated-f3140db917cc43389c14b5b2536c1dc8) | DJMaesen |
+
+## Music
+
+62 single notes and sounds out of two libraries by [Versilian Studios](https://versilian-studios.com), both [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/): free for any use, no name needed. We name them anyway. Downloaded on 29 December 2026. Changes: tuned, stretched, given an echo and mixed into ten pieces.
+
+| Library | Used from it |
+|---|---|
+| [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) | Basses, cellos, violas and violins (held, trembling and short notes), tuba, trombone, piano |
+| [Versilian Community Sample Library](https://github.com/sgossner/VCSL) | Gongs, cymbals, big drum, timpani, bowed glass, bowed psaltery, bowed brake drums, chimes |
 
 ## Fonts
 

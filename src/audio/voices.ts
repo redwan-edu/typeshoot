@@ -72,7 +72,7 @@ export function breaths(kind: ZombieKind, random: () => number): Breath[] {
       // Three words, too low to understand.
       return [0, 0.5, 0.86].map((delay, i): Breath => ({ delay, seconds: [0.42, 0.26, 0.75][i]!, pitch: [66, [70, 61, 58][i]!, 47], mouth: [[[430, 900], [300, 1700], [520, 880]][i] as [number, number], [360, 760]], air: 0.3, rasp: 0.5, gain: 0.8 }));
     case 'hive':
-      // Six mouths that never agree.
+      // Ten mouths that never agree. More than five at once can't be told apart.
       return Array.from({ length: 5 }, (_, i): Breath => {
         const p = 88 * [1, 1.19, 1.41, 1.68, 2.02][i]! * any(0.96, 1.05);
         return { delay: any(0, 0.6), seconds: any(0.9, 1.6), pitch: [p, p * any(0.9, 1.25), p * 0.8], mouth: [[any(320, 620), any(800, 1500)], [any(320, 620), any(800, 1500)]], air: 0.3, rasp: any(0.2, 0.8), gain: 0.3, aside: (i - 2) * 0.16 };

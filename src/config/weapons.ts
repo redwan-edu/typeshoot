@@ -30,40 +30,39 @@ export interface WeaponSpec {
   sight: { distance: number; enlarge: number };
   /** How far it turns towards the crosshair, as a share of GUN.maxYaw and GUN.maxPitch. Beyond that only the beam bends. */
   turns: number;
-  /** Loaded with a magazine full of cartridges instead of a power cell. */
-  magazine: boolean;
+  /** Every shot throws out an empty case. */
+  brass: boolean;
   /** Has a real scope: you look through a lens. */
   lens: boolean;
   /** Heat added by a shot. */
   heat: number;
   /** The point it turns around, seen from the fist: your shoulder for a rifle, your wrists for a pistol. */
   pivot: Three;
-  /**
-   * After this many shots, and a finished word, both hands reload it. `palm` and `fingers` are the ways the left hand
-   * faces while it pushes the new power cell or magazine in, `tilt` is how the right hand turns the gun for it.
-   */
-  reload: { shots: number; seconds: number; palm: Three; fingers: Three; at: Three; tilt: Three };
+  /** Rounds in a full magazine: every letter you type is one of them. */
+  rounds: number;
+  /** Seconds from the last round until it can shoot again. What happens in between is in player/reload.ts. */
+  reload: number;
 }
 
-/** All three kill in the same way: a finished word is a dead zombie. */
+/** All three kill in the same way: a finished word is a dead zombie. The pistol holds the least, but is reloaded in a moment. */
 export const WEAPONS: Record<WeaponKind, WeaponSpec> = {
   sniper: {
     name: 'Sniper rifle', size: 0.92, hip: [0.15, -0.225, -0.1], turn: [0, 0, 0], from: { at: [0.05, -0.5, 0.12], turn: [-0.9, 0.2, 0.3] }, draw: 0.5, kick: 1.5, focus: 22,
     recoil: { back: 0.075, rise: 0.85, twist: 0.8, beats: 2.7, calm: 0.52, final: 3 },
-    shot: { kind: 'slug', colour: [4.6, 3.4, 12], width: 0.075, length: 1.5, speed: 150, burst: 1, every: 0, spread: 0 }, sight: { distance: 0.1, enlarge: 3.1 }, magazine: false, lens: true, turns: 0.62, heat: 0.14,
-    pivot: [0, 0.03, 0.24], reload: { shots: 14, seconds: 1.3, palm: [1, 0.15, 0], fingers: [0.1, 0.35, -1], at: [-0.03, 0.03, -0.05], tilt: [0.16, -0.14, -0.42] },
+    shot: { kind: 'slug', colour: [4.6, 3.4, 12], width: 0.075, length: 1.5, speed: 150, burst: 1, every: 0, spread: 0 }, sight: { distance: 0.1, enlarge: 3.1 }, brass: false, lens: true, turns: 0.62, heat: 0.14,
+    pivot: [0, 0.03, 0.24], rounds: 20, reload: 2.9,
   },
   blaster: {
     name: 'Laser rifle', size: 0.92, hip: [0.155, -0.262, -0.11], turn: [0, 0, 0], from: { at: [0.06, -0.5, 0.12], turn: [-0.85, 0.2, 0.3] }, draw: 0.42, kick: 1.1, focus: 46,
     recoil: { back: 0.062, rise: 0.95, twist: 0.9, beats: 3.1, calm: 0.5, final: 2.6 },
-    shot: { kind: 'bolts', colour: [13, 2, 0.9], width: 0.042, length: 0.9, speed: 95, burst: 3, every: 0.042, spread: 0.05 }, sight: { distance: 0.21, enlarge: 1.3 }, magazine: false, lens: false, turns: 0.68, heat: 0.07,
-    pivot: [0, 0.03, 0.22], reload: { shots: 18, seconds: 1.2, palm: [1, 0.1, 0], fingers: [0.1, 0.4, -1], at: [-0.03, 0.04, -0.03], tilt: [0.16, -0.16, -0.42] },
+    shot: { kind: 'bolts', colour: [13, 2, 0.9], width: 0.042, length: 0.9, speed: 95, burst: 3, every: 0.042, spread: 0.05 }, sight: { distance: 0.21, enlarge: 1.3 }, brass: false, lens: false, turns: 0.68, heat: 0.07,
+    pivot: [0, 0.03, 0.22], rounds: 30, reload: 2.7,
   },
   pistol: {
     name: 'Pistol', size: 1, hip: [0.12, -0.215, -0.26], turn: [0, 0, 0], from: { at: [0.12, -0.38, 0.12], turn: [-1.1, 0, 0.4] }, draw: 0.28, kick: 0.8, focus: 46,
     recoil: { back: 0.042, rise: 1.75, twist: 1.35, beats: 4.4, calm: 0.42, final: 2.4 },
-    shot: { kind: 'bullet', colour: [9, 5.4, 2], width: 0.016, length: 0.6, speed: 260, burst: 1, every: 0, spread: 0 }, sight: { distance: 0.48, enlarge: 2.4 }, magazine: true, lens: false, turns: 1, heat: 0.08,
-    pivot: [0, 0, 0], reload: { shots: 22, seconds: 1, palm: [0.1, 1, 0], fingers: [0.55, 0.1, -1], at: [-0.01, 0.07, 0.04], tilt: [0.42, 0.12, -0.35] },
+    shot: { kind: 'bullet', colour: [9, 5.4, 2], width: 0.016, length: 0.6, speed: 260, burst: 1, every: 0, spread: 0 }, sight: { distance: 0.48, enlarge: 2.4 }, brass: true, lens: false, turns: 1, heat: 0.08,
+    pivot: [0, 0, 0], rounds: 12, reload: 1.3,
   },
 };
 

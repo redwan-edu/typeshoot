@@ -4,11 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { GUN, PLAYER } from '../src/config/tuning';
 import { WEAPONS, WEAPON_KINDS, type WeaponKind } from '../src/config/weapons';
 import { bendArm } from '../src/player/hands';
-import { Reload, type LeftHand } from '../src/player/reload';
+import { RELOADS, Reload, type Mark } from '../src/player/reload';
+import { loadedNow } from '../src/ui/hologram';
 
 type Four = [number, number, number, number];
 type Three = [number, number, number];
-interface Saved { wrist: { at: Three; turn: Four }; fingers: Record<string, Four>; left: { wrist: { at: Three; turn: Four }; fingers: Record<string, Four> }; well: Three; muzzle: Three }
+interface Saved { wrist: { at: Three; turn: Four }; fingers: Record<string, Four>; left: { wrist: { at: Three; turn: Four }; fingers: Record<string, Four> }; pull: Three; muzzle: Three }
 const arsenal = JSON.parse(readFileSync('public/assets/weapon/arsenal.json', 'utf8')) as { rest: Record<string, { at: Three; turn: Four }>; weapons: Record<WeaponKind, Saved> };
 
 /** The bones of a model file, without a browser. */
@@ -37,10 +38,10 @@ describe('the three guns', () => {
 
   it('are held with both hands', () => {
     for (const kind of WEAPON_KINDS) {
-      const { left, well } = arsenal.weapons[kind];
+      const { left, pull } = arsenal.weapons[kind];
       expect(Object.keys(left.fingers)).toHaveLength(15);
       expect(Object.keys(left.fingers).every((name) => name.startsWith('L_'))).toBe(true);
-      expect(well).toHaveLength(3);
+      expect(pull).toHaveLength(3);
       // From the left, or below.
       expect(left.wrist.at[0], kind).toBeLessThan(0.01);
     }
@@ -111,55 +112,116 @@ describe('an arm', () => {
 });
 
 describe('a reload', () => {
-  const run = (dt: number, hurryAt = Infinity) => {
+  /** Lives through one from beginning to end, and calls `each` with every picture. */
+  const run = (kind: WeaponKind, dt: number, each: (reload: Reload, time: number) => void = () => {}) => {
     const reload = new Reload();
-    const hand: LeftHand = { hold: 1, pouch: 0, well: 0 };
-    const steps: string[] = [];
-    let time = 0;
-    reload.begin(1.2);
-    let before = 1;
-    while (reload.busy) {
-      if (time >= hurryAt) reload.hurry();
-      const step = reload.update(dt);
-      if (step) steps.push(step);
-      time += dt;
-      reload.leftHand(hand);
-      expect(hand.hold + hand.pouch + hand.well).toBeCloseTo(1, 5);
-      expect(Math.min(hand.hold, hand.pouch, hand.well)).toBeGreaterThanOrEqual(0);
-      // The hand never jumps.
-      expect(Math.abs(hand.hold - before)).toBeLessThan(dt * 14);
-      before = hand.hold;
+    const marks: Mark[] = [];
+    reload.update(kind, null);
+    for (let time = 0; time < WEAPONS[kind].reload; time += dt) {
+      marks.push(...reload.update(kind, time));
+      each(reload, time);
     }
-    return { steps, time, reload, hand };
+    reload.update(kind, null);
+    return { reload, marks };
   };
 
-  it.each([1 / 30, 1 / 60, 1 / 144])('takes the old cell out, then puts the new one in, at steps of %d', (dt) => {
-    const { steps, time, hand, reload } = run(dt);
-    expect(steps).toEqual(['out', 'in']);
-    expect(time).toBeCloseTo(1.2, 1);
-    expect(hand.hold).toBe(1);
-    expect(reload.tilt).toBe(0);
+  it.each([1 / 12, 1 / 30, 1 / 144])('has every part of it once and in order, at steps of %d', (dt) => {
+    expect(run('sniper', dt).marks).toEqual(['release', 'out', 'in', 'back', 'forward']);
+    expect(run('blaster', dt).marks).toEqual(['release', 'out', 'in', 'reset']);
+    // The slide never locks back, so there is nothing to pull.
+    expect(run('pistol', dt).marks).toEqual(['release', 'out', 'in']);
   });
 
-  it('is done in a hurry when you go on typing, with the gun pointing forwards at once', () => {
-    const { time, steps } = run(1 / 144, 0.4);
-    expect(time).toBeLessThan(0.75);
-    expect(steps).toEqual(['out', 'in']);
+  it.each(WEAPON_KINDS)('of the %s is over before the gun can shoot again', (kind) => {
+    const { gun, hand, marks, ready } = RELOADS[kind];
+    const { reload } = WEAPONS[kind];
+    expect(gun.at(-1)!.t).toBeLessThan(reload);
+    expect(hand.at(-1)!.t + hand.at(-1)!.takes).toBeLessThan(reload);
+    expect(hand.at(-1)!.to).toBe('hold');
+    expect(marks.at(-1)![0]).toBeLessThan(ready);
+    // Your eye needs a moment to get back to the sight.
+    expect(ready).toBeLessThan(reload - 0.3);
+  });
+
+  it.each(WEAPON_KINDS)('of the %s moves all the time, and nothing ever jumps', (kind) => {
+    const dt = 1 / 120;
+    let before: number[] | null = null;
+    let last = { to: 'hold', share: 1 };
+    let still = 0;
+    let longest = 0;
+    const { reload } = run(kind, dt, (now) => {
+      const pose = [...now.at, ...now.turn];
+      if (before) {
+        const step = pose.map((value, i) => Math.abs(value - before![i]!));
+        expect(Math.max(...step.slice(0, 3))).toBeLessThan(0.02);
+        expect(Math.max(...step.slice(3))).toBeLessThan(0.13);
+        const { hand } = now;
+        // It only sets out for the next place once it has arrived.
+        if (hand.to !== last.to) expect([hand.from, last.share > 0.98]).toEqual([last.to, true]);
+        still = Math.max(...step) < 1e-5 && hand.share === last.share ? still + dt : 0;
+        longest = Math.max(longest, still);
+      }
+      before = pose;
+      last = { to: now.hand.to, share: now.hand.share };
+    });
+    expect(longest).toBeLessThan(0.25);
+    expect([...reload.at, ...reload.turn]).toEqual([0, 0, 0, 0, 0, 0]);
+    expect([reload.magazine, reload.lowered, reload.hand.to]).toEqual(['gun', false, 'hold']);
+  });
+
+  it.each(WEAPON_KINDS)('of the %s takes the old magazine out and puts a new one in', (kind) => {
+    const seen: string[] = [];
+    run(kind, 1 / 120, ({ magazine }) => seen.at(-1) !== magazine && seen.push(magazine));
+    // Only the big box is pulled out by hand. The others fall or fly.
+    expect(seen).toEqual(kind === 'sniper' ? ['gun', 'hand', 'gone', 'hand', 'gun'] : ['gun', 'gone', 'hand', 'gun']);
+  });
+
+  it('starts anew when you come back to a gun you put away', () => {
     const reload = new Reload();
-    reload.begin(1.2);
-    for (let t = 0; t < 0.5; t += 0.01) reload.update(0.01);
-    expect(reload.tilt).toBeGreaterThan(0.9);
-    reload.hurry();
-    for (let t = 0; t < 0.085; t += 0.01) reload.update(0.01);
-    expect(reload.tilt).toBe(0);
+    for (let time = 0; time < 1; time += 0.02) reload.update('sniper', time);
+    for (let time = 0; time < 0.3; time += 0.02) reload.update('pistol', time);
+    const marks: Mark[] = [];
+    for (let time = 0; time < 1; time += 0.02) marks.push(...reload.update('sniper', time));
+    expect(marks).toEqual(['release', 'out']);
   });
 
-  it('comes after a few words, and is shorter than the time between two waves', () => {
+  it('has all the parts that move in the models', () => {
+    const parts = { sniper: ['magazine', 'bolt', 'catch'], blaster: ['cell', 'lid', 'eject', 'reset', 'focus', 'focus2'], pistol: ['magazine', 'slide', 'trigger'] };
     for (const kind of WEAPON_KINDS) {
-      const { reload } = WEAPONS[kind];
-      expect(reload.shots).toBeGreaterThan(8);
-      expect(reload.seconds).toBeLessThan(1.5);
+      expect(nodesOf(`${kind}.glb`).map(({ name }) => name), kind).toEqual(expect.arrayContaining(parts[kind]));
+      expect(Math.hypot(...arsenal.weapons[kind].pull), kind).toBeCloseTo(1, 3);
     }
+  });
+
+  it('is shortest with the pistol, which also holds the least', () => {
+    const [sniper, blaster, pistol] = WEAPON_KINDS.map((kind) => WEAPONS[kind]);
+    expect(new Set([sniper!.rounds, blaster!.rounds, pistol!.rounds]).size).toBe(3);
+    expect(pistol!.rounds).toBeLessThan(Math.min(sniper!.rounds, blaster!.rounds));
+    expect(pistol!.reload).toBeLessThan(Math.min(sniper!.reload, blaster!.reload) / 1.8);
+  });
+});
+
+describe('the hologram of the magazine', () => {
+  it('shows exactly what the gun holds while it can shoot', () => {
+    expect(loadedNow({ kind: 'pistol', left: 5, holds: 12, reloading: null })).toEqual({ count: 5, gone: 0, progress: null });
+  });
+
+  it.each(WEAPON_KINDS)('empties and fills up in time with the reload of the %s', (kind) => {
+    const { rounds: holds, reload } = WEAPONS[kind];
+    const at = (time: number) => loadedNow({ kind, left: 3, holds, reloading: time });
+    const out = RELOADS[kind].marks.find(([, mark]) => mark === 'out')![0];
+    const into = RELOADS[kind].marks.find(([, mark]) => mark === 'in')![0];
+    // A magazine that is changed early still has rounds in it until it is out.
+    expect(at(out - 0.01)).toMatchObject({ count: 3, gone: 0 });
+    expect(at((out + into) / 2).count).toBe(0);
+    expect(at(into)).toMatchObject({ count: 0, gone: 0 });
+    let before = 0;
+    for (let time = into; time < reload; time += 0.01) {
+      expect(at(time).count).toBeGreaterThanOrEqual(before);
+      before = at(time).count;
+    }
+    // Full at the very moment it can shoot again.
+    expect(before).toBe(holds);
   });
 });
 

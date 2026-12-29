@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { QUALITY, type Quality } from '../config/quality';
 import { Assets } from '../world/assets';
 import { Station, resizeShadow } from '../world/station';
-import { ATTACKS, DEATH, SWIPE, ZOMBIES } from '../config/tuning';
+import { ATTACKS, BREACH, DEATH, HIVE, POISON, SWIPE, ZOMBIES } from '../config/tuning';
 import { ROUTES, lastsFor, follow, type Entrance } from '../zombies/entrances';
 import { fallOf } from '../zombies/falls';
 import { loadMoves, type Moves } from '../zombies/moves';
@@ -27,7 +27,7 @@ const PLACES: Record<string, [number, number]> = {
 const OPTIONS = {
   type: [...TYPES, LINE_UP],
   outfit: ['all', 'a', 'b', 'c'],
-  pose: ['stand', 'walk', 'attack', 'strike', 'pounce', 'thrown', 'fall', ...Object.keys(ROUTES)],
+  pose: ['stand', 'walk', 'attack', 'strike', 'pounce', 'thrown', 'throw', 'breach', 'fall', ...Object.keys(ROUTES)],
   place: Object.keys(PLACES),
   detail: ['by distance', '0', '1', '2'],
   look: ['real', 'outline'],
@@ -185,6 +185,19 @@ function perform(x: number, distance: number, puppet: Puppet, time: number): Pup
   const kind = puppet.body.root.userData.kind as ZombieTypeName;
   const still = { x, distance, facing: turn, eye: camera.position };
   const { pose } = chosen;
+  if (kind === 'hive' && (pose === 'walk' || pose === 'throw')) {
+    const gone = (time * ZOMBIES.hive.speed) % 6;
+    const facing = turn + time * HIVE.spin;
+    const t = time % (POISON.warning + POISON.travel + 0.8);
+    // Those that look at you throw.
+    const heads = HIVE.turns.map((own, head) => ({ head, away: Math.cos(own + turn + (time - t) * HIVE.spin) })).sort((a, b) => b.away - a.away).slice(0, 4);
+    const timeLeft = POISON.warning + POISON.travel - t;
+    return { ...still, facing, distance: distance - gone + 3, ...(pose === 'throw' && timeLeft > 0 && { globs: heads.map(({ head }, i) => ({ id: Math.floor(time / 2.6) * 4 + i + head, zombieId: 0, head, x: 0, timeLeft })) }) };
+  }
+  if (pose === 'breach') {
+    const t = time % (BREACH.rears + 4);
+    return { ...still, distance: 1.45, doing: t < BREACH.rears ? { name: 'breaching', time: t } : { name: 'walking' } };
+  }
   if (pose === 'walk') {
     // On the spot would slide, so it walks a round of two metres and starts again.
     const { speed } = ZOMBIES[kind];

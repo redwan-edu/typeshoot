@@ -5,7 +5,8 @@
 import { DIFFICULTIES } from '../src/config/tuning';
 import { BATCH, PERIODS, PLACES, isKey, type Bests, type DatedSettings, type Entry, type SyncReply, type SyncRequest } from '../src/data/protocol';
 import { acceptNickname } from './names';
-import { impossible, readRun, tierOf } from './rules';
+import { reachedBy } from '../src/config/levels';
+import { impossible, readRun } from './rules';
 
 export type Row = Record<string, unknown>;
 export type Query = readonly [text: string, values: unknown[]];
@@ -113,7 +114,7 @@ async function sync(request: Request, db: Database): Promise<SyncReply> {
     good.push({
       id: run.id, difficulty: run.difficulty, score: run.score, kills: run.kills, best_combo: run.bestCombo,
       duration: run.duration, missed: run.missed, version: run.version, played_at: run.playedAt / 1000,
-      wpm: typingTime === 0 ? 0 : letters / 5 / (typingTime / 60), accuracy: letters / (letters + typos), tier: tierOf(run.kills),
+      wpm: typingTime === 0 ? 0 : letters / 5 / (typingTime / 60), accuracy: letters / (letters + typos), tier: reachedBy(run.kills).level,
     });
   });
   if (good.length > 0) {

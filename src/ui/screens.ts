@@ -7,6 +7,8 @@ import type { Simulation } from '../core/simulation';
 import type { Sync } from '../data/sync';
 import { showCredits } from './credits';
 import { listenToMenuKeys } from './menuKeys';
+import { typingReport } from '../score/typingReport';
+import { showReport } from './report';
 import { showLeaderboard, showPlayer, type Page } from './onlineScreens';
 import { Tunnel } from './tunnel';
 
@@ -53,7 +55,7 @@ export class Screens {
   loading(done: number): void {
     let bar = this.root.querySelector('progress');
     if (!bar) {
-      this.tunnel ??= new Tunnel();
+      this.tunnel ??= new Tunnel(this.still);
       this.root.dataset.screen = 'loading';
       this.root.replaceChildren();
       this.add('p', 'Entering the station');
@@ -63,6 +65,14 @@ export class Screens {
     // The total grows while files are discovered, so never let it move backwards.
     bar.value = Math.max(bar.value, done);
     this.tunnel?.progress(bar.value);
+  }
+
+  /** Start was pressed, but the gun isn't there yet. The game begins as soon as it is. */
+  waiting(): void {
+    const start = this.root.querySelector<HTMLButtonElement>('.menu button');
+    if (!start || this.pageOpen) return;
+    start.textContent = 'Loading your gun';
+    start.setAttribute('aria-busy', 'true');
   }
 
   failed(): void {
@@ -86,9 +96,7 @@ export class Screens {
     this.root.dataset.screen = state;
     this.root.replaceChildren();
     if (state === 'title') {
-      const name = this.add('h1', 'Type');
-      name.append(document.createElement('br'));
-      this.add('em', 'Shoot', name);
+      this.add('em', 'Shoot', this.add('h1', 'Type'));
       this.add('div').className = 'tape';
       this.menu('Start', true);
       this.keys();
@@ -97,13 +105,14 @@ export class Screens {
       this.add('div').className = 'tape';
       this.menu('Resume', false);
     } else if (state === 'results') {
-      this.add('h1', 'Game over');
-      this.results(sim, best, again);
-      const button = this.button('Play again');
-      this.add('kbd', 'Enter', button);
-      const row = this.add('div');
-      row.className = 'links';
-      this.links(true, row);
+      const summary = this.add('div');
+      summary.className = 'summary';
+      this.add('h1', 'Game over', summary);
+      this.results(sim, best, again, summary);
+      this.add('kbd', 'Enter', this.menu('Play again', true, summary));
+      const report = this.add('div');
+      report.className = 'report';
+      showReport(typingReport(sim.typing), report);
     }
   }
 
@@ -122,30 +131,23 @@ export class Screens {
     this.button('I understand', onAccept);
   }
 
-  private results({ score, kills, time, typing, difficulty }: Simulation, best: number, again: boolean): void {
-    const points = this.add('div', number(score.points));
+  private results({ score, kills, time, difficulty, cleared }: Simulation, best: number, again: boolean, root: HTMLElement): void {
+    const points = this.add('div', number(score.points), root);
     points.className = 'points';
     if (!again) this.countUp(points, score.points);
     const isBest = score.points > best;
     const name = difficulty === 'normal' ? '' : ` on ${capital(difficulty)}`;
-    this.add('p', isBest ? `New personal best${name}` : `Personal best${name}: ${number(best)}`).className = isBest ? 'best new' : 'best';
-    const list = this.add('dl');
-    const line = (label: string, value = '') => {
+    this.add('p', isBest ? `New personal best${name}` : `Personal best${name}: ${number(best)}`, root).className = isBest ? 'best new' : 'best';
+    const list = this.add('dl', '', root);
+    const line = (label: string, value: string) => {
       const i = list.children.length / 2;
-      const parts = [this.add('dt', label, list), this.add('dd', value, list)];
-      for (const part of parts) part.style.animationDelay = `${TALLY.first + i * TALLY.each}s`;
+      for (const part of [this.add('dt', label, list), this.add('dd', value, list)]) part.style.animationDelay = `${TALLY.first + i * TALLY.each}s`;
       if (!again) setTimeout(() => list.isConnected && this.options.sound((s) => s.tally(i + 1)), (TALLY.first + i * TALLY.each) * 1000);
-      return parts[1]!;
     };
+    line('Levels cleared', `${cleared}`);
     line('Kills', `${kills}`);
-    line('Words per minute', `${Math.round(typing.speed)}`);
-    line('Accuracy', `${Math.round(typing.accuracy * 100)}%`);
     line('Longest combo', `${number(score.bestStreak)} ${score.bestStreak === 1 ? 'letter' : 'letters'}`);
     line('Time survived', `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`);
-    const worst = typing.worst();
-    const letters = line('Most missed', worst.length === 0 ? 'None' : '');
-    letters.className = 'letters';
-    for (const { letter, times } of worst) this.add('kbd', letter.toUpperCase(), letters).title = `Missed ${times === 1 ? 'once' : `${times} times`}`;
   }
 
   /** The score runs up to its final value. */
@@ -184,32 +186,48 @@ export class Screens {
     return button;
   }
 
-  /** A list with the most important button on top. */
-  private menu(first: string, all: boolean): void {
-    const list = this.add('div');
+  /** A list with the most important button on top. One of them is always chosen: with the arrow keys, the wheel or the mouse. */
+  private menu(first: string, all: boolean, root = this.root): HTMLElement {
+    const list = this.add('div', '', root);
     list.className = 'menu';
     const button = this.button(first);
     list.append(button);
     this.links(all, list);
+    for (const one of list.querySelectorAll('button')) one.addEventListener('pointerenter', () => one.focus());
     button.focus();
+    return button;
   }
 
-  /** What you need to know to survive the first minute. */
+  /** The wheel was turned: chooses the next line of the menu, or the one before. */
+  turn(step: 1 | -1): void {
+    if (this.root.hidden || this.pageOpen) return;
+    const buttons = [...this.root.querySelectorAll<HTMLButtonElement>('.menu button')];
+    if (buttons.length === 0) return;
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    // With nothing chosen, the first line looks as if it were.
+    buttons[(Math.max(0, at) + step + buttons.length) % buttons.length]!.focus();
+    this.options.sound((s) => s.menu(false));
+  }
+
+  /** What you need to know to survive the first minute, one line each. */
   private keys(): void {
-    const list = this.add('div');
+    const list = this.add('ul');
     list.className = 'keys';
-    for (const [keys, what] of [
-      [['A', '–', 'Z'], 'Type the word to shoot'],
-      [['←', '→'], 'Step out of the way'],
-      [['Mouse'], 'Aim'],
-      [['Wheel', 'Tab'], 'Change weapon'],
-      [['Right button'], 'Scope'],
-      [['Esc'], 'Pause'],
+    for (const [what, ...keys] of [
+      ['Type the word to shoot', 'A', '–', 'Z'],
+      ['Type the yellow word to raise a shield', 'A', '–', 'Z'],
+      ['Step out of the way', '←', '→'],
+      ['Aim', 'Mouse'],
+      ['Look through the scope', 'Right button'],
+      ['Change weapon', 'Wheel'],
+      ['Pick a weapon', 'Alt', '1', '–', '3'],
+      ['Let go of a word', 'Backspace'],
+      ['Pause', 'Esc'],
+      ['Start, or play again', 'Enter'],
     ] as const) {
-      const line = this.add('div', '', list);
+      const line = this.add('li', what, list);
       const caps = this.add('span', '', line);
       for (const key of keys) this.add(key === '–' ? 'span' : 'kbd', key, caps);
-      line.append(what);
     }
   }
 
@@ -302,34 +320,36 @@ export class Screens {
     const { settings, quality } = this.options;
     const { body } = this.openPage('Settings');
     this.root.dataset.screen = 'settings';
+    const [left, right] = [this.add('div', '', body), this.add('div', '', body)];
     const note = (text = '') => {
       const output = document.createElement('output');
       output.textContent = text;
       return output;
     };
 
-    const game = this.form(body, 'Game');
+    const game = this.form(left, 'Game');
     // A run keeps the difficulty it started with.
     this.row(game, 'Difficulty', this.choice(DIFFICULTIES.map((level) => [capital(level), level] as const), settings.difficulty, (v) => this.change('difficulty', v)), note(this.running ? 'from the next run' : ''));
     this.row(game, 'Full screen', this.tick(settings.fullScreen, (v) => this.change('fullScreen', v)));
 
-    const picture = this.form(body, 'Picture');
+    const picture = this.form(left, 'Picture');
     const about = note();
     const explain = () => {
       const { now, lean } = quality();
-      about.textContent = settings.quality === 'auto' ? `now ${capital(now)}` : lean && settings.quality !== 'low' ? 'sharper after a restart' : '';
+      const sharper = lean && now !== 'low' ? 'sharper after a restart' : '';
+      about.textContent = settings.quality === 'auto' ? `now ${capital(now)}` : sharper;
     };
     explain();
     const levels = QUALITY_LEVELS.map((level) => [capital(level), level] as const);
     this.row(picture, 'Graphics quality', this.choice([['Automatic', 'auto'] as const, ...levels], settings.quality, (v) => (this.change('quality', v), explain())), about);
     this.row(picture, 'Field of view', ...this.slider(FOV_RANGE.min, FOV_RANGE.max, 1, settings.fov, (v) => `${v}°`, (v) => this.change('fov', v)));
 
-    const sound = this.form(body, 'Sound');
+    const sound = this.form(left, 'Sound');
     for (const [label, key] of [['Effects', 'volume'], ['Music', 'music'], ['Ambience', 'ambience']] as const) {
       this.row(sound, label, ...this.slider(0, 100, 5, Math.round(settings[key] * 100), (v) => `${v}%`, (v) => this.change(key, v / 100)));
     }
 
-    const reading = this.form(body, 'Words');
+    const reading = this.form(right, 'Words');
     const names = ['Normal', 'Large', 'Extra large'];
     this.row(reading, 'Word size', this.choice(TEXT_SIZES.map((size, i) => [names[i]!, size] as const), settings.textSize, (v) => this.change('textSize', v)));
     this.row(reading, 'Easy-reading font', this.tick(settings.easyFont, (v) => this.change('easyFont', v)));
@@ -340,7 +360,7 @@ export class Screens {
     this.add('span', 'a', sample).className = 'next';
     sample.append('tion');
 
-    const comfort = this.form(body, 'Comfort');
+    const comfort = this.form(right, 'Comfort');
     this.row(comfort, 'Blood and gore', this.choice([['Full', 'full'], ['Reduced', 'reduced']] as const, settings.gore, (v) => this.change('gore', v)));
     this.row(comfort, 'Less flashing', this.tick(settings.lessFlashing, (v) => this.change('lessFlashing', v)));
     this.row(comfort, 'Less camera movement', this.tick(settings.calmCamera, (v) => this.change('calmCamera', v)));

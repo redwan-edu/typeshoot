@@ -18,6 +18,8 @@ export class Impacts {
   private readonly blood = new Specks({ count: 620, glowing: false, colours: [new THREE.Color(0.115, 0.0036, 0.0026), new THREE.Color(0.045, 0.0014, 0.0011)], width: 0.0052, trail: 0.024, life: 1.1, gravity: 9.8, drag: 0.9, bounce: 0, gush: 0.075 });
   private readonly embers = new Burst({ count: 260, color: new THREE.Color(6, 1.7, 0.25), size: [0.018, 0.004], life: 1.5, gravity: -0.55, glowing: true, opacity: 1 });
   private readonly smoke = new Burst({ count: 240, color: new THREE.Color(0.075, 0.08, 0.082), size: [0.05, 0.42], life: 1.7, gravity: -0.32, glowing: false, opacity: SMOKE, ragged: true });
+  /** Everything The Hive was full of. */
+  private readonly gore = new Specks({ count: 1500, glowing: false, colours: [new THREE.Color(0.062, 0.0019, 0.0014), new THREE.Color(0.028, 0.0009, 0.0007)], width: 0.0105, trail: 0.026, life: 1.9, gravity: 9.8, drag: 0.55, bounce: 0, gush: 0.09 });
   /** Blood so fine that it hangs in the air for a moment. */
   private readonly mist = new Burst({ count: 90, color: new THREE.Color(0.075, 0.003, 0.0025), size: [0.07, 0.55], life: 0.75, gravity: 0.7, glowing: false, opacity: MIST, ragged: true });
   private readonly fumes = new Burst({ count: 160, color: new THREE.Color(0.045, 0.05, 0.018), size: [0.22, 1.3], life: 1.9, gravity: -0.25, glowing: false, opacity: GAS, ragged: true });
@@ -36,7 +38,7 @@ export class Impacts {
   constructor(scene: THREE.Scene) {
     scene.add(this.ring.mesh);
     scene.add(this.dust.points, this.flakes.points, this.spray.points, this.water.ribbons.mesh, this.acid.ribbons.mesh, this.shards.ribbons.mesh);
-    scene.add(this.fumes.points, this.mist.points, this.sparks.ribbons.mesh, this.blood.ribbons.mesh, this.embers.points, this.smoke.points);
+    scene.add(this.fumes.points, this.mist.points, this.sparks.ribbons.mesh, this.blood.ribbons.mesh, this.gore.ribbons.mesh, this.embers.points, this.smoke.points);
   }
 
   /** `out` is the direction away from the surface. */
@@ -158,6 +160,27 @@ export class Impacts {
     }
   }
 
+  /** The Hive bursts: jets of blood in every direction, a fountain up to the ceiling, and a red wave over the floor. `eye` is yours. */
+  erupt(point: THREE.Vector3, eye: THREE.Vector3): void {
+    this.ring.start(point, true);
+    const n = 34;
+    for (let i = 0; i < n; i++) {
+      const angle = ((i + Math.random()) / n) * Math.PI * 2;
+      const up = Math.random();
+      const fast = 3.4 + Math.random() * 3.6;
+      const flat = Math.cos(up * 1.25);
+      along.set(Math.cos(angle) * flat, Math.sin(up * 1.25), Math.sin(angle) * flat);
+      this.gore.emit(away.copy(point).addScaledVector(along, 0.3), speed.copy(along).multiplyScalar(fast).add(UP), 25, 0.7);
+      if (i % 2 === 0) this.mist.emit(away, speed.copy(along).multiplyScalar(1.5), 2, 0.4);
+    }
+    this.gore.emit(point, speed.set(0, 6.4, 0), 330, 2.5);
+    // Some of it comes straight at you.
+    along.subVectors(eye, point).normalize();
+    this.gore.emit(point, speed.copy(along).multiplyScalar(5).add(UP), 160, 2);
+    this.blood.emit(point, speed.set(0, 3.4, 0), 420, 6);
+    this.mist.emit(point, speed.set(0, 1.1, 0), 22, 1.3);
+  }
+
   /** A flake of ash comes off, sometimes still glowing. */
   crumble(point: THREE.Vector3): void {
     this.flakes.emit(point, speed.set(0.1, 0.38, 0.05), 3, 0.3);
@@ -213,6 +236,7 @@ export class Impacts {
     this.sparks.update(dt);
     this.mist.opacity = MIST * light;
     this.blood.update(dt, 0.1 + 0.9 * light);
+    this.gore.update(dt, 0.1 + 0.9 * light);
     this.mist.update(dt, scale);
     this.embers.update(dt, scale);
     this.smoke.update(dt, scale);
@@ -220,10 +244,11 @@ export class Impacts {
   }
 
   clear(): void {
-    for (const part of [this.sparks, this.blood, this.mist, this.embers, this.smoke, this.fumes, this.acid, this.water, this.spray, this.shards, this.flakes, this.dust, this.ring]) part.clear();
+    for (const part of [this.sparks, this.blood, this.gore, this.mist, this.embers, this.smoke, this.fumes, this.acid, this.water, this.spray, this.shards, this.flakes, this.dust, this.ring]) part.clear();
   }
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
 const speed = new THREE.Vector3();
 const away = new THREE.Vector3();
 const along = new THREE.Vector3();

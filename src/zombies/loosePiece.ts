@@ -51,7 +51,7 @@ export class LoosePiece {
     root.matrix.copy(toWorld);
     this.group.add(root);
     this.group.matrixAutoUpdate = false;
-    const end = /^body_(\d)$/.exec(name)?.[1];
+    const end = /^body_(\d+)$/.exec(name)?.[1];
     const limb = name === 'arm_l' ? ARM : end ? torso(end === '1' ? '' : `_${end}`) : null;
     this.radius = torn.radius * Math.cbrt(Math.abs(toWorld.determinant())) * 0.72;
     if (limb) {
@@ -64,7 +64,7 @@ export class LoosePiece {
     } else {
       rig.write();
       // A stiff piece hangs on one bone.
-      rig.point(rig.find(name === 'helmet' ? 'head' : name), torn.middle, this.start).applyMatrix4(toWorld);
+      rig.point(rig.find(name === 'helmet' || name === 'head_1' ? 'head' : name), torn.middle, this.start).applyMatrix4(toWorld);
       this.at.copy(this.start);
       this.spin.set(random() - 0.5, (random() - 0.5) * 0.6, random() - 0.5).multiplyScalar(16);
       this.balls = [{ at: this.at, radius: this.radius }];

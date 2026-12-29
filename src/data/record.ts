@@ -3,8 +3,8 @@ import type { Simulation } from '../core/simulation';
 import type { Run } from './protocol';
 
 /** Takes down a finished run. Returns null if there is nothing worth keeping, or if developer options helped. */
-export function takeDown({ difficulty, score, kills, time, typing, damageOff, spawningOff, tierBoost }: Simulation, playedAt = Date.now()): Run | null {
-  if (score.points === 0 || damageOff || spawningOff || tierBoost !== 0) return null;
+export function takeDown({ difficulty, score, kills, time, typing, damageOff, spawningOff, skipped }: Simulation, playedAt = Date.now()): Run | null {
+  if (score.points === 0 || damageOff || spawningOff || skipped) return null;
   return {
     id: crypto.randomUUID(),
     difficulty,

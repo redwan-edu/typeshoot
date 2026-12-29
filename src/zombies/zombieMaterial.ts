@@ -38,6 +38,8 @@ export interface ZombieLook {
   uFrost: { value: number };
   /** The word that burns out across the skull: seconds since it began, and on which head. Negative is nothing. */
   uFlash: { value: THREE.Vector2 };
+  /** Drenched in fresh blood, its own and that of others. 0 is not at all. */
+  uSoaked: { value: number };
   /** What eats a hole into it after death: the middle of that place on the resting body, and its size in metres. */
   uEat: { value: THREE.Vector4 };
   /** How far that has come, 0 to 1. */
@@ -52,7 +54,7 @@ export interface ZombieLook {
 /** Takes away everything that happened to the last zombie that had this body. */
 export function freshLook(look: ZombieLook, seed: number): void {
   look.uSeed.value = seed;
-  look.uBurnCount.value = look.uFrost.value = look.uEaten.value = look.uCracks.value = look.uAsh.value = 0;
+  look.uBurnCount.value = look.uFrost.value = look.uEaten.value = look.uCracks.value = look.uAsh.value = look.uSoaked.value = 0;
   look.uFlash.value.set(-1, 0);
 }
 
@@ -91,6 +93,7 @@ const PARS = /* glsl */ `
   uniform vec2 uFlash;
   uniform vec4 uEat;
   uniform float uEaten;
+  uniform float uSoaked;
   uniform float uCracks;
   uniform float uAsh;
   uniform vec3 uAshFrom;
@@ -175,6 +178,11 @@ const COLOUR = /* glsl */ `
   float filth = smoothstep( 0.35, 0.75, texture2D( uNoise, around * 0.31 + 0.4 ).b );
   diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.62, 0.55, 0.42 ), filth * 0.55 );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.026, 0.006, 0.004 ), gore * 0.8 );
+  if ( uSoaked > 0.0 ) {
+    float soaked = uGore * smoothstep( 0.80 - 0.62 * uSoaked, 0.92 - 0.56 * uSoaked, patches * 0.45 + specks * 0.35 + drips * 0.2 );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.085, 0.0032, 0.0025 ) * ( 0.5 + 0.9 * drips ), soaked * 0.88 );
+    gore = max( gore, soaked * 1.3 );
+  }
   float bled = 0.0;
   for ( int i = 0; i < BURNS; i ++ ) {
     if ( i >= uBurnCount ) break;
@@ -324,6 +332,7 @@ export function makeZombieMaterial(textures: ZombieTextures, probeHeights: reado
     uFlash: { value: new THREE.Vector2(-1, 0) },
     uEat: { value: new THREE.Vector4(0, 0, 0, 1) },
     uEaten: { value: 0 },
+    uSoaked: { value: 0 },
     uCracks: { value: 0 },
     uAsh: { value: 0 },
     uAshFrom: { value: new THREE.Vector3() },

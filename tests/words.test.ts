@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { WordBag, awkwardness } from '../src/typing/words';
+import { GRADES, WORDS_BY_GRADE, effort } from '../src/typing/grades';
+import { WordBag } from '../src/typing/words';
 import { SENTENCES, WORDS_BY_TIER } from '../src/typing/wordLists';
 import { seeded } from './bot';
 
@@ -21,6 +22,28 @@ describe('the word lists', () => {
     expect(new Set(list.map((word) => word[0])).size).toBeGreaterThanOrEqual(22);
   });
 
+  it('are sorted by how hard they are to type, from their length and from which keys follow each other', () => {
+    // The same length, but one finger does all the work, or the hands take turns.
+    expect(effort('decade')).toBeGreaterThan(effort('island'));
+    expect(effort('quiz')).toBeGreaterThan(effort('hall'));
+    expect(effort('bottle')).toBeLessThan(effort('bottles'));
+    // The same key twice is easy, a jump over a row with one finger is not.
+    expect(effort('ll') - effort('l')).toBeLessThan(1);
+    expect(effort('ce') - effort('c')).toBeGreaterThan(effort('de') - effort('d'));
+    expect(WORDS_BY_GRADE).toHaveLength(GRADES);
+    const all = WORDS_BY_GRADE.flat();
+    expect(new Set(all)).toEqual(new Set(WORDS_BY_TIER.flat()));
+    expect(new Set(all).size).toBe(all.length);
+    WORDS_BY_GRADE.forEach((list, i) => {
+      expect(list.length).toBeGreaterThan(250);
+      // The Hive alone needs ten words that begin with different letters.
+      expect(new Set(list.map((word) => word[0])).size, `grade ${i + 1}`).toBeGreaterThanOrEqual(22);
+      if (i === 0) return;
+      expect(Math.min(...list.map(effort))).toBeGreaterThanOrEqual(Math.max(...WORDS_BY_GRADE[i - 1]!.map(effort)));
+      expect(average(list.map((word) => word.length))).toBeGreaterThan(average(WORDS_BY_GRADE[i - 1]!.map((word) => word.length)));
+    });
+  });
+
   it('has sentences in four sections that are letters and single spaces', () => {
     expect(SENTENCES.length).toBeGreaterThan(12);
     for (const sentence of SENTENCES) for (const section of sentence) expect(section).toMatch(/^[a-z]+( [a-z]+)*$/);
@@ -31,36 +54,27 @@ describe('picking a word', () => {
   it('never starts with a blocked letter, and gives up only when every letter is blocked', () => {
     const bag = new WordBag(seeded(1));
     const blocked = new Set('abcdefghijklmnop');
-    for (let i = 0; i < 60; i++) expect(blocked.has(bag.pick({ tier: 0, blocked })![0]!)).toBe(false);
-    expect(bag.pick({ tier: 0, blocked: new Set('abcdefghijklmnopqrstuvwxyz') })).toBeNull();
+    for (let i = 0; i < 60; i++) expect(blocked.has(bag.pick({ grades: [1, 1], blocked })![0]!)).toBe(false);
+    expect(bag.pick({ grades: [1, 1], blocked: new Set('abcdefghijklmnopqrstuvwxyz') })).toBeNull();
   });
 
-  it.each([0, 2, 5])('uses every word of tier %i once before any of them comes back', (tier) => {
+  it.each([[1, 1], [3, 4], [9, 10]] as const)('uses every word of grades %i to %i once before any of them comes back', (from, to) => {
     const bag = new WordBag(seeded(2));
-    const list = WORDS_BY_TIER[tier]!;
-    const seen = list.map(() => bag.pick({ tier, blocked: NONE, draws: 3 })!);
+    const list = WORDS_BY_GRADE.slice(from - 1, to).flat();
+    const seen = list.map(() => bag.pick({ grades: [from, to], blocked: NONE })!);
     expect(new Set(seen)).toEqual(new Set(list));
-    expect(list).toContain(bag.pick({ tier, blocked: NONE }));
+    expect(list).toContain(bag.pick({ grades: [from, to], blocked: NONE }));
   });
 
-  it('gives Runners short words in every tier, and Screamers some of the longest', () => {
+  it('gives Runners short words in every level, and Screamers some of the longest', () => {
     const bag = new WordBag(seeded(3));
-    for (const tier of [1, 3, 5]) {
-      const lengths = WORDS_BY_TIER[tier]!.map((word) => word.length).sort((a, b) => b - a);
+    for (const grade of [2, 6, 10] as const) {
+      const lengths = WORDS_BY_GRADE[grade - 1]!.map((word) => word.length).sort((a, b) => b - a);
       for (let i = 0; i < 12; i++) {
-        expect(bag.pick({ tier, blocked: NONE, size: 'short' })!.length).toBeLessThanOrEqual(5);
-        expect(bag.pick({ tier, blocked: NONE, size: 'longest' })!.length).toBeGreaterThanOrEqual(lengths[24]!);
+        expect(bag.pick({ grades: [grade, grade], blocked: NONE, size: 'short' })!.length).toBeLessThanOrEqual(5);
+        expect(bag.pick({ grades: [grade, grade], blocked: NONE, size: 'longest' })!.length).toBeGreaterThanOrEqual(lengths[24]!);
       }
     }
-  });
-
-  it('favours awkward words when it draws more often', () => {
-    expect(awkwardness('quizzed')).toBeGreaterThan(awkwardness('handle'));
-    const pick = (draws: number) => {
-      const bag = new WordBag(seeded(4));
-      return average(Array.from({ length: 80 }, () => awkwardness(bag.pick({ tier: 4, blocked: NONE, draws })!)));
-    };
-    expect(pick(3)).toBeGreaterThan(pick(1) * 1.3);
   });
 
   it('only picks a sentence that fits, and none twice until all have been used', () => {

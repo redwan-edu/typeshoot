@@ -4,6 +4,7 @@ import { PLATFORM, type ZombieKind } from '../config/tuning';
 import { smooth } from '../player/motion';
 import { deathOf, type Beat, type Death } from './deaths';
 import type { Ending } from './falls';
+import { ENDS } from './hive';
 import type { Surroundings } from './puppet';
 import { WATER, type Ball } from './ragdoll';
 import type { ZombieView } from './zombieView';
@@ -111,13 +112,13 @@ class Corpse {
       this.bled = true;
       events.bleedsOut(name, chest);
     }
-    this.spurt(dt, ragdoll?.part('neck') ?? middle, ragdoll?.part('skull') ?? middle, events);
+    if (ragdoll) this.spurt(dt, ragdoll.part('neck') ?? middle, ragdoll.part('skull') ?? middle, events);
     return true;
   }
 
   /** Something happens to its body. */
-  private play({ beat, body }: Death['beats'][number], events: BodyEvents): void {
-    const { view, middle, random } = this;
+  private play({ beat }: Death['beats'][number], events: BodyEvents): void {
+    const { view, middle } = this;
     const { puppet } = view;
     const { ragdoll } = puppet;
     point.copy(view.forehead);
@@ -125,6 +126,7 @@ class Corpse {
     else if (beat === 'bursts') puppet.joint('spine_3', point);
     else if (beat === 'lamp') puppet.joint('lamp', point);
     else if (beat === 'caves' || beat === 'wave') point.copy(puppet.group.position);
+    else if (beat === 'swells') point.copy(puppet.group.position).y += MASS;
     else if (beat === 'ash') view.crumble();
     else if (beat === 'taken') {
       // Off to the rails, clear of the train that stands on them.
@@ -132,20 +134,35 @@ class Corpse {
       const crossing = Math.min(1, Math.max(0.35, (x - PLATFORM.left + 0.45) / (x - TRACKS.x)));
       const to = Math.min(TRACKS.nearest, Math.max(z + (TRACKS.wreck - z) / crossing, -3));
       ragdoll?.fling(out.set((TRACKS.x - x) / TAKEN, 2.7, (to - z) / TAKEN));
-    } else if (beat === 'tears') {
-      const end = body === 1 ? '' : `_${body}`;
-      puppet.joint(`chest${end}`, point);
-      out.subVectors(point, puppet.group.position).setY(0);
-      if (out.lengthSq() < 1e-4) out.set(random() - 0.5, 0, 1);
-      out.normalize().multiplyScalar(1.7 + random() * 1.3).setY(2.2 + random() * 1.2);
-      view.lose(`body_${body}`, out, events.pieceLands);
+    } else if (beat === 'erupts') {
+      this.flyApart(events);
+      point.copy(puppet.group.position).y += MASS;
     }
     events.beat(beat, view, point);
   }
 
+  /** Every body that is still a part of The Hive is blown out of the ring, some of them without their heads. */
+  private flyApart(events: BodyEvents): void {
+    const { view, random } = this;
+    const { puppet } = view;
+    const { position } = puppet.group;
+    ENDS.forEach((end, i) => {
+      const [body, head] = [`body_${i + 1}`, `head_${i + 1}`];
+      for (const pieces of random() < 0.55 ? [[body, head]] : [[head], [body]]) {
+        if (!pieces.some((piece) => view.has(piece))) continue;
+        out.subVectors(puppet.joint(`chest${end}`, point), position).setY(0);
+        if (out.lengthSq() < 1e-4) out.set(random() - 0.5, 0, 1);
+        out.normalize().multiplyScalar(2.2 + 2.2 * random()).setY(2.9 + 2.1 * random() + (pieces[0] === head ? 1.1 : 0));
+        // The barricade stops whatever comes your way.
+        if (out.z > 0) out.z *= 0.45;
+        view.lose(pieces, out, events.pieceLands);
+      }
+    });
+  }
+
   /** What acid and light do to the body, moment by moment. */
   private decay(name: ZombieKind, dt: number, events: BodyEvents): void {
-    const { uEaten, uCracks } = this.view.puppet.body.look;
+    const { uEaten, uCracks, uSoaked } = this.view.puppet.body.look;
     const { time, gore } = this;
     if (name === 'spitter' && gore === 'full') {
       uEaten.value = 0.8 * smooth(0.03, 2.6, time);
@@ -157,6 +174,8 @@ class Corpse {
         events.sizzles(point);
       }
     }
+    // Everything that comes out of The Hive ends up on The Hive.
+    if (name === 'hive' && gore === 'full') uSoaked.value = 0.3 * smooth(0, this.death.stands, time) + 0.5 * smooth(0, 0.12, time - this.death.stands);
     if (name !== 'screamer') return;
     const { stands } = this.death;
     const after = time - stands;
@@ -258,8 +277,10 @@ export class Bodies {
   }
 }
 
-/** The Hive comes down as one heap: x, y, z and size of what others can climb on. */
-const HEAP = [[0, 0.2, 0, 0.42], [0.45, 0.12, 0.2, 0.3], [-0.45, 0.12, 0.2, 0.3], [0.35, 0.12, -0.4, 0.3], [-0.35, 0.12, -0.4, 0.3], [0, 0.12, 0.55, 0.3]] as const;
+/** Height of the middle of The Hive, in metres. */
+const MASS = 0.72;
+/** What is left of The Hive lies flat: x, y, z and size of what others can climb on. */
+const HEAP = [[0, 0.08, 0, 0.3], [0.42, 0.04, 0.2, 0.24], [-0.42, 0.04, 0.2, 0.24], [0.34, 0.04, -0.38, 0.24], [-0.34, 0.04, -0.38, 0.24], [0, 0.04, 0.5, 0.24]] as const;
 const NONE: readonly Ball[] = [];
 const UP = new THREE.Vector3(0, 1, 0);
 const out = new THREE.Vector3();

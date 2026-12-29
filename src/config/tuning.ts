@@ -99,6 +99,11 @@ export const SWIPE = {
   rest: [1.1, 2],
   /** How far to the side it can reach you, in metres. */
   reach: 1.3,
+  /** Whoever has been kept out of reach by the others for this many seconds leans over, and reaches this much further. */
+  patience: 2,
+  stretch: 0.45,
+  /** Someone held up behind the others strikes over their shoulders, from this many metres further back. */
+  over: 1,
   /** Metres per second it shuffles along the barricade to stay in front of you. */
   shuffle: 0.7,
 } as const;
@@ -151,6 +156,8 @@ export const SLOW = {
   close: { within: 2, slowest: 0.3, lasts: 0.5, rest: 3 },
   /** The end of a master. Nothing can hurt you for `safe` seconds. */
   master: { slowest: 0.3, lasts: 3, safe: 3.8 },
+  /** The Hive takes longer: it swells, bursts, and everything it was made of has to come down again. */
+  hive: { slowest: 0.24, lasts: 4.6, safe: 5.4 },
   /** Time to get back to normal, at the end. */
   eases: 0.28,
 } as const;
@@ -184,13 +191,14 @@ export const SPAWN = {
 
 /**
  * A new type steps out of the tunnel alone: nobody arrives in the `before` seconds ahead of it, and nobody follows
- * until it is dead or `after` seconds have passed.
+ * until it is dead or `after` seconds have passed. So many others come before the next new type.
  */
-export const FIRST_MEETING = { before: 5, after: 5, killsBetween: 5 } as const;
+export const FIRST_MEETING = { before: 5, after: 5, between: 3 } as const;
 
 /** Seconds of warning before each attack, and then until it lands. `width` is how much of the walkway it covers. */
 export const ATTACKS = {
-  spit: { warning: 1.5, travel: 0.45, width: 1.2, cooldown: 5 },
+  /** Long enough to type the word of a shield. */
+  spit: { warning: 1.9, travel: 0.45, width: 1.2, cooldown: 5 },
   lunge: { warning: 1.5, travel: 0.42, width: 1.2, cooldown: 7 },
   /** Sweeps the half of the walkway you stand on, and a little beyond the middle. */
   swing: { warning: 1.5, travel: 0.4, width: 4, cooldown: 8 },
@@ -221,32 +229,32 @@ export interface ZombieRules {
   readonly tail?: number;
   readonly attack?: AttackKind;
   readonly master?: true;
-  /** Words to type before it dies. The Hive shows all of them at once, one on each head. */
+  /** Words to type before it dies. The Hive has one on each of its heads, all at once. */
   readonly words: number;
   /** Its words can only be read from this close. */
   readonly wordsFrom?: number;
   /** Comes out of the tunnel at this speed until it is this close. */
   readonly hurry?: { readonly until: number; readonly speed: number };
-  /** Tier from which it arrives, counted from 0, and how often compared to the others. Masters have their own moments. */
-  readonly tier: number;
+  /** Level from which it arrives, and how often compared to the others. When masters come is in levels.ts. */
+  readonly level: number;
   readonly share: number;
   /** Most of its kind on the platform at once. */
   readonly most?: number;
-  /** Length of its words, if not simply what suits the tier. */
+  /** Length of its words, if not simply what suits the level. */
   readonly wordSize?: 'short' | 'longest';
 }
 
 export const ZOMBIES: Record<ZombieKind, ZombieRules> = {
-  walker: { speed: 1.2, stopAt: 0, headHeight: 1.65, radius: 0.36, words: 1, tier: 0, share: 5 },
-  runner: { speed: 3.5, stopAt: 0, headHeight: 1.6, radius: 0.36, words: 1, tier: 1, share: 2.5, wordSize: 'short' },
-  spitter: { speed: 1.2, stopAt: 12, headHeight: 1.95, radius: 0.38, attack: 'spit', words: 1, tier: 1, share: 2, most: 2 },
-  crawler: { speed: 1.6, stopAt: 0, headHeight: 0.6, radius: 0.36, tail: 0.75, words: 1, tier: 2, share: 2 },
-  armoured: { speed: 1.8, stopAt: 0, headHeight: 1.7, radius: 0.42, words: 2, tier: 2, share: 1.6 },
-  bloater: { speed: 1.0, stopAt: 0, headHeight: 1.7, radius: 0.55, words: 1, tier: 3, share: 1.6 },
-  screamer: { speed: 1.2, stopAt: 0, headHeight: 1.6, radius: 0.36, words: 1, tier: 3, share: 1.2, most: 1, wordSize: 'longest' },
-  brute: { speed: 1.0, stopAt: 0, headHeight: 2.1, radius: 0.6, attack: 'lunge', words: 3, tier: 4, share: 1, most: 2 },
-  conductor: { speed: 0.8, stopAt: 8, headHeight: 2.6, radius: 0.7, attack: 'swing', master: true, words: 4, wordsFrom: 16, hurry: { until: 9, speed: 2.4 }, tier: 2, share: 0 },
-  hive: { speed: 0.5, stopAt: 0, headHeight: 1.2, radius: 1.25, master: true, words: 6, wordsFrom: 21, hurry: { until: 20, speed: 1.4 }, tier: 4, share: 0 },
+  walker: { speed: 1.2, stopAt: 0, headHeight: 1.65, radius: 0.36, words: 1, level: 1, share: 5 },
+  runner: { speed: 3.5, stopAt: 0, headHeight: 1.6, radius: 0.36, words: 1, level: 2, share: 2.5, wordSize: 'short' },
+  spitter: { speed: 1.2, stopAt: 12, headHeight: 1.95, radius: 0.38, attack: 'spit', words: 1, level: 2, share: 2, most: 2 },
+  crawler: { speed: 1.6, stopAt: 0, headHeight: 0.6, radius: 0.36, tail: 0.75, words: 1, level: 3, share: 2 },
+  armoured: { speed: 1.8, stopAt: 0, headHeight: 1.7, radius: 0.42, words: 2, level: 3, share: 1.6 },
+  bloater: { speed: 1.0, stopAt: 0, headHeight: 1.7, radius: 0.55, words: 1, level: 4, share: 1.6 },
+  screamer: { speed: 1.2, stopAt: 0, headHeight: 1.6, radius: 0.36, words: 1, level: 4, share: 1.2, most: 1, wordSize: 'longest' },
+  brute: { speed: 1.0, stopAt: 0, headHeight: 2.1, radius: 0.6, attack: 'lunge', words: 3, level: 5, share: 1, most: 2 },
+  conductor: { speed: 0.8, stopAt: 8, headHeight: 2.6, radius: 0.7, attack: 'swing', master: true, words: 4, wordsFrom: 16, hurry: { until: 9, speed: 2.4 }, level: 3, share: 0 },
+  hive: { speed: 0.5, stopAt: 0, headHeight: 1.2, radius: 1.3, master: true, words: 10, wordsFrom: 21, hurry: { until: 20, speed: 1.4 }, level: 5, share: 0 },
 };
 
 /** How close to the barricade a zombie gets: thick bodies stop a little earlier. */
@@ -262,22 +270,84 @@ export const KNEELS = 2.3;
 
 /** The two masters. */
 export const MASTERS = {
-  /** Kills at which each one comes for the first time. */
-  first: [35, 90],
-  /** From then on they take turns. */
-  thenFrom: 140,
-  every: 50,
-  /** Seconds of silence before one appears. */
+  /** Seconds of silence before the first of a level appears. */
   hush: 1.6,
-  /** Regular zombies stop arriving, and the master comes once this few are left, or after this many seconds. */
+  /** It comes once this few of the others are left, or after this many seconds. */
   company: 3,
   patience: 8,
+  /** Most of each at the same time, and the seconds between two that come. */
+  together: { conductor: 2, hive: 1 } satisfies Record<MasterKind, number>,
+  apart: 5,
   /** The station goes dark after each section of The Conductor's sentence. */
   blackout: 2,
-  /** How far The Hive is thrown back when it loses a head, in metres. */
-  recoil: 2,
-  /** Rest after a master's death before the next zombie. */
-  rest: 3,
+} as const;
+
+const degrees = (all: readonly number[]): readonly number[] => all.map((angle) => (angle * Math.PI) / 180);
+
+/** The Hive is a ring of ten bodies that rolls towards you, round and round. Angles are in radians. */
+export const HIVE = {
+  /** Which way each body looks, next to the first one: six that walk on their hands, and four on top. As the model was built. */
+  turns: degrees([0, 61, 119, 181, 242, 300, 31, 118, 212, 301]),
+  /** How fast it turns, each second. Faster when it has to bring a living head round to you. */
+  spin: 0.55,
+  hurry: 1.6,
+  /** A word can be read as long as its head is turned no further away from you than this. */
+  reads: 1.75,
+  /** It never hides so many of its heads that you see fewer than this. */
+  shows: 3,
+  /** Each body it loses throws it back a little, and swings it round. In metres, seconds, and radians per second. */
+  recoil: { by: 0.5, lasts: 0.8, swing: 0.9 },
+  /** The shockwave of a canister throws it back this far, but only away from the barricade. */
+  shoved: 2.5,
+} as const;
+
+/** The Hive throws lumps of poison at the walkway, several bodies at the same time. */
+export const POISON = {
+  /** From raising an arm until the lump leaves the hand, and from there until it lands. */
+  warning: 1.6,
+  travel: 0.7,
+  /** Four of them side by side cover the whole walkway. */
+  width: 1.56,
+  lanes: [-2.25, -0.75, 0.75, 2.25],
+  /** The closer it is, the more lumps at once and the shorter the rest between them. From near to far. */
+  volleys: [
+    { within: 4.5, lumps: 4, every: 2.9 },
+    { within: 8, lumps: 3, every: 3.4 },
+    { within: 14, lumps: 2, every: 4 },
+    { within: 21, lumps: 1, every: 4.8 },
+  ],
+  /** Longer than that after a shield has stopped them, and so many metres back. */
+  daunted: 1.8,
+  shrinks: 0.8,
+} as const;
+
+/** Seconds the shield still stands after the last of the poison has hit it, while that runs down the outside. */
+export const SHIELD = {
+  stands: 1.15,
+  /**
+   * How long you get to type its word depends on how fast you type yourself: so many seconds to see it, and then your
+   * own time for each letter with some to spare. The warning is never shorter than for everyone else, nor longer than
+   * `most` times that.
+   */
+  look: 0.9, spare: 1.25, most: 1.9,
+} as const;
+
+/** What The Hive does once it reaches the barricade. Whatever health you have left, this is the end. Times are in seconds. */
+export const BREACH = {
+  /** It rears up over the barricade first: your last chance to shoot it. */
+  rears: 2.4,
+  /** Each head it loses then holds it up for this long. */
+  flinch: 0.9,
+  /** Then it bursts through the barricade and comes down on top of you, with its middle so far behind the barricade. */
+  leap: 0.8,
+  lands: 1.42,
+  /** All its mouths empty themselves over you: from when, and until nothing can be seen any more. */
+  vomits: 1.6,
+  drowns: 4.4,
+  /** Seconds between two gushes. */
+  heaves: 1.02,
+  /** When your back hits the walkway. */
+  floor: 0.74,
 } as const;
 
 /** A dying Bloater takes a word from everyone this close, in metres. */
@@ -342,25 +412,6 @@ export const PILLARS: readonly Pillar[] = [
   { x: -2.4, distance: 18, halfSize: 0.35 },
   { x: 2.4, distance: 18, halfSize: 0.35 },
 ];
-
-export interface Tier {
-  readonly fromKills: number;
-  /** Seconds for each new word. */
-  readonly interval: number;
-  /** Words are drawn this many times, keeping the most awkward one. */
-  readonly draws: number;
-}
-
-export const TIERS: readonly Tier[] = [
-  { fromKills: 0, interval: 3.5, draws: 1 },
-  { fromKills: 15, interval: 3.0, draws: 1 },
-  { fromKills: 35, interval: 2.7, draws: 1 },
-  { fromKills: 60, interval: 2.4, draws: 2 },
-  { fromKills: 90, interval: 2.3, draws: 2 },
-  { fromKills: 130, interval: 2.2, draws: 3 },
-];
-/** In the last tier words keep coming a little faster: `by` for every ten kills, down to `least` seconds. */
-export const LAST_TIER = { by: 0.94, least: 1 } as const;
 
 export const DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
 export type Difficulty = (typeof DIFFICULTIES)[number];

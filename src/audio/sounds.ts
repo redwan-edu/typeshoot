@@ -3,9 +3,10 @@ import { Ambience } from './ambience';
 import { makeShot } from './gunshots';
 import { makeHall } from './hall';
 import { Music, type MusicState } from './music';
+import type { Mark } from '../player/reload';
 import { speakers } from './speakers';
 import { breaths, type Breath } from './voices';
-import { STRIKES, type AttackKind, type Floor, type PowerKind, type ZombieKind } from '../config/tuning';
+import { POISON, STRIKES, type AttackKind, type Floor, type PowerKind, type ZombieKind } from '../config/tuning';
 
 /** A sound that starts at once and dies away. Times in seconds, `pan` from -1 (left) to 1 (right). */
 interface Shape {
@@ -288,27 +289,113 @@ export class Sounds {
     }
   }
 
-  /** The empty power cell or magazine comes out, and a new one goes in. */
-  reload(weapon: WeaponKind, step: 'out' | 'in'): void {
-    const deep = weapon === 'sniper' ? 0.7 : weapon === 'blaster' ? 0.85 : 1.1;
-    if (step === 'out') {
-      this.hiss({ filter: 'highpass', freq: 3200, gain: 0.24, attack: 0.001, decay: 0.02, pan: -0.1, hall: 0.25 });
-      this.tone({ freq: 1500 * deep, to: 1100 * deep, gain: 0.1, attack: 0.001, decay: 0.04, pan: -0.1 });
-      this.hiss({ filter: 'bandpass', freq: 900, to: 1700, q: 1.4, gain: 0.16, attack: 0.03, decay: 0.08, delay: 0.03, pan: -0.1 });
-      // It lands somewhere behind the barricade.
-      for (const [delay, gain] of [[0.52, 0.07], [0.64, 0.04], [0.71, 0.025]] as const) this.tone({ freq: 1900 * deep, to: 1700 * deep, gain, attack: 0.001, decay: 0.06, delay, pan: -0.35, hall: 0.6 });
-      return;
+  /** Every part of a reload has its own sound: heavy steel, a hissing machine, or a light pistol. */
+  reload(weapon: WeaponKind, step: Mark): void {
+    if (weapon === 'sniper') this.reloadSniper(step);
+    else if (weapon === 'blaster') this.reloadLaser(step);
+    else this.reloadPistol(step);
+  }
+
+  private reloadSniper(step: Mark): void {
+    const pan = -0.1;
+    if (step === 'release') {
+      this.hiss({ filter: 'highpass', freq: 2900, gain: 0.26, attack: 0.001, decay: 0.016, pan, hall: 0.25 });
+      this.tone({ wave: 'triangle', freq: 1150, to: 860, gain: 0.12, attack: 0.001, decay: 0.035, pan, hall: 0.3 });
+    } else if (step === 'out') {
+      // A big box drags along the walls of the well. Later it lands on the concrete.
+      this.hiss({ filter: 'bandpass', freq: 620, to: 1500, q: 1.2, gain: 0.34, attack: 0.05, decay: 0.12, pan });
+      this.tone({ freq: 210, to: 120, gain: 0.22, attack: 0.004, decay: 0.09, pan });
+      for (const [delay, gain] of [[0.86, 0.2], [1.02, 0.09], [1.1, 0.05]] as const) {
+        this.tone({ wave: 'triangle', freq: 470, to: 330, gain, attack: 0.001, decay: 0.07, delay, pan: -0.35, hall: 0.6 });
+        this.hiss({ filter: 'bandpass', freq: 1500, q: 0.9, gain: gain * 0.9, attack: 0.001, decay: 0.03, delay, pan: -0.35, hall: 0.6 });
+      }
+    } else if (step === 'in') {
+      // Pushed home with the flat of the hand, and then the catch.
+      this.tone({ freq: 104, to: 44, gain: 0.8, attack: 0.001, decay: 0.13, pan, hall: 0.3 });
+      this.hiss({ filter: 'bandpass', freq: 1250, q: 0.9, gain: 0.62, attack: 0.001, decay: 0.05, pan, hall: 0.4 });
+      this.hiss({ filter: 'highpass', freq: 3100, gain: 0.36, attack: 0.0006, decay: 0.022, delay: 0.045, pan, hall: 0.4 });
+      this.tone({ wave: 'triangle', freq: 890, to: 620, gain: 0.2, attack: 0.0006, decay: 0.06, delay: 0.045, pan, hall: 0.45 });
+    } else if (step === 'back') {
+      this.hiss({ filter: 'bandpass', freq: 1300, to: 2500, q: 1.1, gain: 0.4, attack: 0.03, decay: 0.05, pan: 0 });
+      this.hiss({ filter: 'bandpass', freq: 2300, q: 0.9, gain: 0.5, attack: 0.0006, decay: 0.03, delay: 0.02, hall: 0.4 });
+      this.tone({ wave: 'triangle', freq: 540, to: 360, gain: 0.24, attack: 0.0006, decay: 0.06, delay: 0.02, hall: 0.45 });
+    } else if (step === 'forward') {
+      this.hiss({ filter: 'bandpass', freq: 2500, to: 1100, q: 1.1, gain: 0.36, attack: 0.004, decay: 0.05 });
+      this.tone({ freq: 165, to: 72, gain: 0.55, attack: 0.001, decay: 0.08, delay: 0.012, hall: 0.3 });
+      // The handle goes down and locks.
+      this.hiss({ filter: 'highpass', freq: 3300, gain: 0.34, attack: 0.0006, decay: 0.018, delay: 0.08, hall: 0.35 });
+      this.tone({ wave: 'triangle', freq: 1020, to: 760, gain: 0.15, attack: 0.0006, decay: 0.05, delay: 0.08, hall: 0.4 });
     }
-    this.tone({ freq: 170 * deep, to: 70 * deep, gain: 0.5, attack: 0.001, decay: 0.08, pan: -0.05, hall: 0.2 });
-    this.hiss({ filter: 'bandpass', freq: 1900 * deep, q: 1.1, gain: 0.42, attack: 0.001, decay: 0.035, pan: -0.05, hall: 0.3 });
-    this.hiss({ filter: 'highpass', freq: 3600, gain: 0.2, attack: 0.001, decay: 0.018, delay: 0.05 });
-    if (weapon === 'pistol') {
-      // The slide jumps forward and takes the first cartridge along.
-      this.hiss({ filter: 'bandpass', freq: 2700, q: 0.9, gain: 0.45, attack: 0.0006, decay: 0.026, delay: 0.16, hall: 0.4 });
-      this.tone({ wave: 'triangle', freq: 1240, to: 900, gain: 0.13, attack: 0.0006, decay: 0.04, delay: 0.16, hall: 0.4 });
-      return;
+  }
+
+  private reloadLaser(step: Mark): void {
+    const pan = -0.12;
+    if (step === 'release') {
+      this.hiss({ filter: 'highpass', freq: 3600, gain: 0.24, attack: 0.0006, decay: 0.012, pan });
+      this.tone({ freq: 240, to: 130, gain: 0.32, attack: 0.001, decay: 0.05, pan });
+    } else if (step === 'out') {
+      // Pressure throws the cell out, the lid flies open, and the machine dies down.
+      this.hiss({ filter: 'highpass', freq: 2600, to: 1100, gain: 0.44, attack: 0.003, decay: 0.55, pan, hall: 0.4 });
+      this.tone({ freq: 190, to: 60, gain: 0.55, attack: 0.001, decay: 0.12, pan, hall: 0.3 });
+      this.hiss({ filter: 'bandpass', freq: 1900, q: 1, gain: 0.34, attack: 0.0006, decay: 0.03, delay: 0.12, pan: 0.05, hall: 0.35 });
+      this.tone({ wave: 'triangle', freq: 640, to: 52, gain: 0.13, attack: 0.004, decay: 0.55, pan, hall: 0.35 });
+      for (const [delay, gain] of [[0.92, 0.13], [1.06, 0.07], [1.14, 0.04]] as const) this.tone({ wave: 'triangle', freq: 1320, to: 1130, gain, attack: 0.001, decay: 0.1, delay, pan: -0.45, hall: 0.65 });
+    } else if (step === 'in') {
+      this.tone({ freq: 138, to: 58, gain: 0.62, attack: 0.001, decay: 0.1, pan, hall: 0.25 });
+      this.hiss({ filter: 'bandpass', freq: 1700, q: 1, gain: 0.46, attack: 0.001, decay: 0.035, pan, hall: 0.3 });
+      // The contacts find each other, and the light turns green.
+      this.hiss({ filter: 'highpass', freq: 5200, gain: 0.12, attack: 0.004, decay: 0.09, delay: 0.03, pan });
+      this.tone({ freq: 1318, gain: 0.07, attack: 0.004, decay: 0.05, delay: 0.14, pan, hall: 0.35 });
+      this.tone({ freq: 1760, gain: 0.08, attack: 0.004, decay: 0.1, delay: 0.22, pan, hall: 0.4 });
+    } else if (step === 'reset') {
+      this.hiss({ filter: 'highpass', freq: 3900, gain: 0.26, attack: 0.0006, decay: 0.012, pan });
+      this.tone({ freq: 300, to: 190, gain: 0.26, attack: 0.001, decay: 0.035, pan });
+      // Lenses glide out and back, the lid falls shut, and the hum climbs until it is full.
+      this.tone({ wave: 'sawtooth', freq: 210, to: 520, gain: 0.03, attack: 0.04, decay: 0.16, delay: 0.04, pan });
+      this.tone({ wave: 'sawtooth', freq: 500, to: 240, gain: 0.03, attack: 0.04, decay: 0.16, delay: 0.24, pan });
+      this.hiss({ filter: 'bandpass', freq: 1500, q: 1, gain: 0.36, attack: 0.0006, decay: 0.035, delay: 0.14, pan: 0.05, hall: 0.35 });
+      this.tone({ wave: 'triangle', freq: 150, to: 1240, gain: 0.13, attack: 0.42, decay: 0.2, delay: 0.05, hall: 0.4 });
+      this.tone({ freq: 2093, gain: 0.05, attack: 0.004, decay: 0.3, delay: 0.62, hall: 0.55 });
     }
-    this.tone({ wave: 'triangle', freq: 260 * deep, to: 980 * deep, gain: 0.07, attack: 0.06, decay: 0.24, delay: 0.06, hall: 0.35 });
+  }
+
+  private reloadPistol(step: Mark): void {
+    const pan = -0.05;
+    if (step === 'release') {
+      this.hiss({ filter: 'highpass', freq: 3800, gain: 0.3, attack: 0.0006, decay: 0.012, pan, hall: 0.2 });
+      this.tone({ wave: 'triangle', freq: 1700, to: 1300, gain: 0.08, attack: 0.0006, decay: 0.025, pan });
+    } else if (step === 'out') {
+      this.hiss({ filter: 'bandpass', freq: 1300, to: 2700, q: 1.3, gain: 0.26, attack: 0.02, decay: 0.05, pan });
+      for (const [delay, gain] of [[0.5, 0.12], [0.6, 0.06], [0.66, 0.035]] as const) {
+        this.tone({ wave: 'triangle', freq: 1040, to: 860, gain, attack: 0.001, decay: 0.05, delay, pan: -0.2, hall: 0.6 });
+        this.hiss({ filter: 'bandpass', freq: 2600, q: 1, gain, attack: 0.001, decay: 0.02, delay, pan: -0.2, hall: 0.6 });
+      }
+    } else if (step === 'in') {
+      // One slap, one click. Nothing else to do: it is ready.
+      this.tone({ freq: 220, to: 92, gain: 0.52, attack: 0.001, decay: 0.06, pan, hall: 0.25 });
+      this.hiss({ filter: 'bandpass', freq: 2200, q: 0.9, gain: 0.5, attack: 0.0006, decay: 0.028, pan, hall: 0.35 });
+      this.hiss({ filter: 'highpass', freq: 4300, gain: 0.32, attack: 0.0006, decay: 0.013, delay: 0.035, pan, hall: 0.35 });
+      this.tone({ wave: 'triangle', freq: 1480, to: 1150, gain: 0.1, attack: 0.0006, decay: 0.035, delay: 0.035, pan, hall: 0.35 });
+    }
+  }
+
+  /** A new level: the old loudspeakers of the station crackle, and something heavy answers from the tunnel. */
+  levelBegins(): void {
+    this.hiss({ filter: 'bandpass', freq: 2400, q: 0.6, gain: 0.07, attack: 0.05, decay: 0.7, hall: 0.4 });
+    for (const [delay, freq] of [[0.08, 659], [0.5, 523]] as const) {
+      this.tone({ freq, to: freq * 0.985, gain: 0.1, attack: 0.006, decay: 0.7, delay, hall: 0.8 });
+      this.tone({ freq: freq * 2.01, gain: 0.025, attack: 0.004, decay: 0.35, delay, hall: 0.8 });
+    }
+    this.tone({ freq: 62, to: 38, gain: 0.7, attack: 0.02, decay: 1.5, delay: 0.95, hall: 0.8 });
+    this.hiss({ filter: 'lowpass', freq: 420, to: 90, gain: 0.5, attack: 0.02, decay: 1.2, delay: 0.95, hall: 0.8 });
+  }
+
+  /** The last one of a level is dead: three notes upwards, and quiet. */
+  levelCleared(): void {
+    for (const [i, freq] of [392, 523, 659].entries()) {
+      this.tone({ freq, gain: 0.1, attack: 0.008, decay: 0.8, delay: 0.25 + i * 0.17, hall: 0.8 });
+      this.tone({ wave: 'triangle', freq: freq / 2, gain: 0.05, attack: 0.02, decay: 0.7, delay: 0.25 + i * 0.17, hall: 0.6 });
+    }
   }
 
   /** You put one weapon away and draw another. */
@@ -339,15 +426,15 @@ export class Sounds {
     this.tone({ freq: 210, to: 120, gain: 0.25, attack: 0.001, decay: 0.05 });
   }
 
-  /** An attack is announced: 1.5 seconds to get out of the way. */
-  warning(kind: AttackKind, pan: number): void {
+  /** An attack is announced: time to get out of the way, or to raise the shield. */
+  warning(kind: AttackKind, pan: number, slower = 1): void {
     if (kind === 'spit') {
       // Something thick bubbling up a throat.
-      for (let i = 0; i < 15; i++) {
-        const delay = i * 0.095 + this.random() * 0.04;
+      for (let i = 0; i < 19; i++) {
+        const delay = (i * 0.095 + this.random() * 0.04) * slower;
         this.tone({ freq: 120 + i * 9 + this.random() * 60, to: 300 + i * 14, glide: 0.06, gain: 0.1 + i * 0.012, attack: 0.012, decay: 0.09, delay, pan, hall: 0.4 });
       }
-      this.hiss({ filter: 'bandpass', freq: 380, to: 900, q: 2.5, gain: 0.3, attack: 1.1, decay: 0.35, pan, hall: 0.4 });
+      this.hiss({ filter: 'bandpass', freq: 380, to: 900, q: 2.5, gain: 0.3, attack: 1.5 * slower, decay: 0.35, pan, hall: 0.4 });
     } else if (kind === 'lunge') {
       this.roar(1.35, 74, 0.62, pan);
       this.hiss({ filter: 'bandpass', freq: 620, to: 420, q: 1.6, gain: 0.42, attack: 0.25, decay: 1.1, pan, hall: 0.7 });
@@ -372,6 +459,116 @@ export class Sounds {
     this.hiss({ filter: 'lowpass', freq: 2400, to: 180, gain: 0.7, attack: 0.001, decay: 0.22, pan, hall: 0.5 });
     HEAVY_METAL.forEach((freq, i) => this.tone({ freq: freq * (1 + this.random() * 0.03), gain: (kind === 'swing' ? 0.2 : 0.09) / (1 + i * 0.35), attack: 0.001, decay: 0.8 - i * 0.09, pan, hall: 0.8 }));
     for (let i = 0; i < 5; i++) this.hiss({ filter: 'bandpass', freq: 900 + this.random() * 1800, q: 3, gain: 0.2, attack: 0.001, decay: 0.03, delay: 0.05 + this.random() * 0.3, pan, hall: 0.3 });
+  }
+
+  /** One of The Hive's bodies brings up a lump of poison, and hurls it. */
+  retch(delay: number, pan: number, slower = 1): void {
+    const p = 88 + this.random() * 60;
+    for (let i = 0; i < 7; i++) this.tone({ freq: p + i * 11 + this.random() * 50, to: p * 2 + i * 16, glide: 0.06, gain: 0.2 + i * 0.034, attack: 0.012, decay: 0.08, delay: delay + i * 0.062 + this.random() * 0.02, pan, hall: 0.4 });
+    this.hiss({ filter: 'bandpass', freq: 420, to: 880, q: 2.6, gain: 0.75, attack: 0.34, decay: 0.16, delay, pan, hall: 0.4 });
+    // The arm comes over.
+    this.hiss({ filter: 'bandpass', freq: 340, to: 1500, q: 1.3, gain: 0.75, attack: 0.1, decay: 0.16, delay: delay + POISON.warning * slower - 0.12, pan, hall: 0.4 });
+  }
+
+  /** A lump of poison bursts next to you, or on you. */
+  splat(pan: number): void {
+    this.tone({ freq: 140, to: 52, gain: 1, attack: 0.002, decay: 0.16, pan, hall: 0.4 });
+    this.hiss({ filter: 'lowpass', freq: 1900, to: 240, gain: 1.5, attack: 0.002, decay: 0.2, pan, hall: 0.4 });
+    this.hiss({ filter: 'highpass', freq: 4400, gain: 0.2, attack: 0.05, decay: 1.2, delay: 0.05, pan });
+    for (let i = 0; i < 5; i++) this.drop(0.05 + this.random() * 0.4, 0.16, pan);
+  }
+
+  /** One more letter of the word that raises the shield. `progress` from 0 to 1. */
+  charge(progress: number): void {
+    const freq = 520 * 2 ** (progress * 0.75);
+    this.tone({ wave: 'triangle', freq, to: freq * 1.12, gain: 0.3, attack: 0.002, decay: 0.09 });
+    this.tone({ freq: freq * 3.01, gain: 0.07, attack: 0.001, decay: 0.05 });
+    this.hiss({ filter: 'highpass', freq: 5200, gain: 0.1, attack: 0.001, decay: 0.02 });
+  }
+
+  /** The shield flashes up, from the word to the floor. */
+  shieldUp(): void {
+    this.tone({ freq: 62, to: 124, glide: 0.2, gain: 0.7, attack: 0.03, decay: 0.55, hall: 0.4 });
+    this.tone({ wave: 'sawtooth', freq: 124, to: 248, glide: 0.2, gain: 0.09, attack: 0.05, decay: 0.4, hall: 0.4 });
+    [1, 1.5, 2, 3.01].forEach((times, i) => this.tone({ freq: 415 * times, to: 622 * times, glide: 0.16, gain: 0.15 / (1 + i * 0.6), attack: 0.01, decay: 0.4, delay: i * 0.022, pan: (i % 2 ? 1 : -1) * 0.3, hall: 0.6 }));
+    this.hiss({ filter: 'bandpass', freq: 700, to: 5200, q: 1.2, gain: 0.42, attack: 0.09, decay: 0.24, hall: 0.4 });
+    // Its cells click into place.
+    for (let i = 0; i < 9; i++) this.hiss({ filter: 'bandpass', freq: 3400 + this.random() * 2600, q: 5, gain: 0.16, attack: 0.001, decay: 0.012, delay: 0.02 + i * 0.024, pan: this.random() - 0.5 });
+  }
+
+  /** Poison bursts on the shield, right in front of you, and runs down the outside. */
+  shieldHit(pan: number): void {
+    this.tone({ freq: 310, to: 74, glide: 0.16, gain: 0.75, attack: 0.001, decay: 0.34, pan, hall: 0.5 });
+    [1, 1.41, 2.13].forEach((times, i) => this.tone({ freq: 740 * times, to: 690 * times, gain: 0.12 / (1 + i * 0.5), attack: 0.001, decay: 0.5, pan, hall: 0.7 }));
+    this.hiss({ filter: 'bandpass', freq: 2400, to: 420, q: 0.8, gain: 0.95, attack: 0.001, decay: 0.15, pan, hall: 0.4 });
+    this.hiss({ filter: 'lowpass', freq: 900, to: 190, gain: 0.8, attack: 0.004, decay: 0.24, pan });
+    // It sizzles, and the drops patter on the ground.
+    this.hiss({ filter: 'highpass', freq: 4600, gain: 0.13, attack: 0.05, decay: 0.8, delay: 0.05, pan });
+    for (let i = 0; i < 9; i++) this.drop(0.18 + this.random() * 0.95, 0.12, pan + (this.random() - 0.5) * 0.3);
+  }
+
+  /** The shield goes out. */
+  shieldDown(): void {
+    this.tone({ freq: 230, to: 58, gain: 0.32, attack: 0.01, decay: 0.42, hall: 0.4 });
+    this.tone({ freq: 830, to: 210, gain: 0.08, attack: 0.01, decay: 0.34, hall: 0.6 });
+    this.hiss({ filter: 'bandpass', freq: 4200, to: 600, q: 1.4, gain: 0.2, attack: 0.01, decay: 0.3, hall: 0.4 });
+    for (let i = 0; i < 6; i++) this.drop(0.1 + this.random() * 0.4, 0.08, this.random() - 0.5);
+  }
+
+  /** The Hive takes hold of the barricade: all its throats climb together, and the steel begins to shake. */
+  rears(pan: number): void {
+    for (let i = 0; i < 6; i++) this.roar(1.9 - i * 0.12, 62 + i * 41 + this.random() * 14, 0.4 / (1 + i * 0.16), pan + (i - 2.5) * 0.26);
+    this.shriek(1.7, pan);
+    this.tone({ freq: 38, to: 58, gain: 0.8, attack: 0.9, decay: 1.2, hall: 0.6 });
+    for (let i = 0; i < 17; i++) {
+      const delay = 0.4 + i * 0.115 + this.random() * 0.03;
+      PLATE.forEach((freq, n) => this.tone({ freq: freq * (0.8 + this.random() * 0.12), gain: (0.05 + 0.006 * i) / (1 + n * 0.5), attack: 0.001, decay: 0.1, delay, pan, hall: 0.5 }));
+      this.hiss({ filter: 'bandpass', freq: 1500 + this.random() * 900, q: 1.6, gain: 0.12 + 0.012 * i, attack: 0.001, decay: 0.04, delay, pan, hall: 0.4 });
+    }
+  }
+
+  /** The barricade gives way. */
+  breach(pan: number): void {
+    this.tone({ freq: 92, to: 21, gain: 1, attack: 0.001, decay: 1.1, pan, hall: 0.9 });
+    this.hiss({ filter: 'lowpass', freq: 3600, to: 160, gain: 1, attack: 0.001, decay: 0.5, pan, hall: 0.8 });
+    HEAVY_METAL.forEach((freq, i) => this.tone({ freq: freq * (1 + this.random() * 0.04), gain: 0.24 / (1 + i * 0.35), attack: 0.001, decay: 1.2 - i * 0.12, pan, hall: 0.9 }));
+    // Boards that split, and steel that comes down all around you.
+    for (let i = 0; i < 7; i++) this.hiss({ filter: 'bandpass', freq: 700 + this.random() * 1700, to: 420, q: 2.2, gain: 0.5, attack: 0.001, decay: 0.05, delay: this.random() * 0.16, pan: pan + this.random() - 0.5, hall: 0.6 });
+    for (let i = 0; i < 9; i++) {
+      const delay = 0.35 + this.random() * 1.5;
+      const aside = this.random() * 1.8 - 0.9;
+      PLATE.forEach((freq, n) => this.tone({ freq: freq * (0.7 + 0.6 * this.random()), gain: 0.13 / (1 + n * 0.5), attack: 0.001, decay: 0.26, delay, pan: aside, hall: 0.6 }));
+      this.hiss({ filter: 'bandpass', freq: 1900, q: 0.9, gain: 0.26, attack: 0.001, decay: 0.03, delay, pan: aside, hall: 0.5 });
+    }
+    for (let i = 0; i < 6; i++) this.roar(1 + this.random() * 0.5, 74 + i * 33 + this.random() * 12, 0.36, (i - 2.5) * 0.36);
+  }
+
+  /** All its mouths empty themselves over you. */
+  vomit(seconds: number): void {
+    this.hiss({ filter: 'lowpass', freq: 900, to: 320, gain: 0.8, attack: 0.09, decay: seconds * 0.75 });
+    this.hiss({ filter: 'bandpass', freq: 1500, to: 600, q: 0.9, gain: 0.4, attack: 0.06, decay: seconds * 0.6 });
+    for (let i = 0; i < 4; i++) {
+      const aside = (i - 1.5) * 0.45;
+      this.roar(seconds * (0.55 + 0.1 * i), 70 + i * 29 + this.random() * 12, 0.34, aside);
+      for (let n = 0; n < 7; n++) this.tone({ freq: 95 + this.random() * 150, to: 260 + this.random() * 120, glide: 0.05, gain: 0.15, attack: 0.008, decay: 0.06, delay: 0.05 + n * seconds * 0.1 + this.random() * 0.04, pan: aside });
+    }
+    for (let i = 0; i < 16; i++) this.drop(0.08 + this.random() * seconds, 0.1, this.random() * 1.6 - 0.8);
+  }
+
+  /** You try to breathe, and there is no air. */
+  choke(): void {
+    this.hiss({ filter: 'bandpass', freq: 520, to: 1100, q: 3.4, gain: 0.95, attack: 0.16, decay: 0.05 });
+    for (let i = 0; i < 9; i++) this.tone({ freq: 130 + this.random() * 90, to: 330 + this.random() * 160, glide: 0.04, gain: 0.5, attack: 0.006, decay: 0.045, delay: 0.1 + i * 0.045 + this.random() * 0.02 });
+  }
+
+  /** The last bubbles come up, slower and slower. */
+  drowned(): void {
+    this.hiss({ filter: 'lowpass', freq: 420, to: 130, gain: 1.1, attack: 0.3, decay: 1.5 });
+    let at = 0;
+    for (let i = 0; i < 14; i++) {
+      this.tone({ freq: 210 - i * 7 + this.random() * 40, to: 430 - i * 12, glide: 0.06, gain: 0.45 * (1 - i / 18), attack: 0.008, decay: 0.07, delay: at });
+      at += 0.06 + i * 0.012 + this.random() * 0.03;
+    }
   }
 
   /** A hand cuts through the air, right in front of you. */
@@ -455,7 +652,7 @@ export class Sounds {
       this.roar(0.5, 105, 0.3, pan);
     } else if (kind === 'hive') {
       // Fewer voices, but each of them louder.
-      const louder = 0.3 + 0.07 * (6 - left);
+      const louder = 0.3 + 0.04 * (10 - left);
       for (let i = 0; i < 3; i++) this.roar(0.9 + i * 0.25, 128 + i * 47 + this.random() * 20, louder / (1 + i * 0.5), pan + (i - 1) * 0.35);
     } else {
       this.roar(0.75, kind === 'conductor' ? 58 : 82, 0.55, pan);
@@ -492,7 +689,7 @@ export class Sounds {
     else if (kind === 'brute') {
       this.roar(1.25, 52, 0.62, pan);
       this.roar(0.9, 79, 0.3, pan);
-    } else if (kind === 'hive') for (let i = 0; i < 6; i++) this.roar(0.6 + 0.12 * i, 118 + i * 34 + this.random() * 20, 0.3, pan + (i - 2.5) * 0.24);
+    } else if (kind === 'hive') for (let i = 0; i < 7; i++) this.roar(0.45 + 0.1 * i, 98 + i * 34 + this.random() * 20, 0.3, pan + (i - 3) * 0.2);
   }
 
   /** The Spitter's throat gives way, and what was in it eats into its chest. */
@@ -521,6 +718,35 @@ export class Sounds {
     this.tone({ freq: 132, to: 48, gain: 0.6, attack: 0.002, decay: 0.16, pan, hall: 0.4 });
     this.hiss({ filter: 'bandpass', freq: 1900, q: 1.4, gain: 0.4, attack: 0.001, decay: 0.03, delay: 0.05, pan, hall: 0.5 });
     this.wet(0.1, 0.5, pan);
+  }
+
+  /** Everything that The Hive is made of seizes up at once, tighter and tighter, for this many seconds. */
+  swells(seconds: number, pan: number): void {
+    // What air is left in it finds its way out.
+    for (let i = 0; i < 8; i++) this.roar(seconds * (0.62 + 0.38 * this.random()), 60 + i * 27 + this.random() * 12, 0.2 + 0.02 * i, pan + (i - 3.5) * 0.17);
+    this.hiss({ filter: 'bandpass', freq: 210, to: 1500, q: 2.6, gain: 0.42, attack: seconds * 0.92, decay: 0.05, pan, hall: 0.5 });
+    this.tone({ freq: 31, to: 74, gain: 0.8, attack: seconds * 0.9, decay: 0.06, pan, hall: 0.5 });
+    // Skin that stretches, and joints that crack, faster and faster.
+    for (let t = 0.05, i = 0; t < seconds - 0.12; t += 0.17 * (1 - t / seconds) + 0.03, i++) {
+      this.hiss({ filter: 'bandpass', freq: 1100 + this.random() * 1500, to: 500, q: 3, gain: 0.2 + 0.2 * (t / seconds), attack: 0.001, decay: 0.028, delay: t, pan: pan + this.random() * 0.6 - 0.3, hall: 0.5 });
+      if (i % 2 === 0) this.tone({ freq: 120 + 190 * (t / seconds), to: 90 + 250 * (t / seconds), gain: 0.16, attack: 0.02, decay: 0.07, delay: t, pan, hall: 0.4 });
+    }
+    // Your own heart, in the middle of all this.
+    for (let t = 0; t < seconds - 0.2; t += 0.42) this.tone({ freq: 58, to: 34, gain: 0.55, attack: 0.004, decay: 0.12, delay: t });
+  }
+
+  /** The Hive bursts: a wet blow that you feel in your chest, and then everything it was made of comes down. */
+  erupts(pan: number): void {
+    this.tone({ freq: 104, to: 18, gain: 1, attack: 0.001, decay: 1.7, pan, hall: 1 });
+    this.tone({ freq: 47, to: 24, gain: 0.8, attack: 0.004, decay: 2.2, hall: 0.8 });
+    this.hiss({ filter: 'lowpass', freq: 5200, to: 110, gain: 1, attack: 0.001, decay: 0.75, pan, hall: 1 });
+    this.hiss({ filter: 'bandpass', freq: 900, to: 260, q: 0.8, gain: 0.8, attack: 0.012, decay: 0.9, pan, hall: 0.7 });
+    // Bones, and flesh that tears in ten places.
+    for (let i = 0; i < 10; i++) this.hiss({ filter: 'bandpass', freq: 800 + this.random() * 2100, to: 330, q: 2.4, gain: 0.5, attack: 0.001, decay: 0.05, delay: this.random() * 0.13, pan: pan + this.random() * 1.2 - 0.6, hall: 0.6 });
+    for (let i = 0; i < 7; i++) this.wet(0.05 + i * 0.09 + this.random() * 0.08, 0.7 - 0.05 * i, pan + this.random() * 1.4 - 0.7);
+    // Blood lands on the tiles like a cloudburst, and keeps dripping.
+    this.hiss({ filter: 'bandpass', freq: 2300, to: 1200, q: 0.6, gain: 0.42, attack: 0.5, decay: 2.4, delay: 0.3, hall: 0.6 });
+    for (let i = 0; i < 46; i++) this.drop(0.5 + 4.2 * this.random() ** 1.4, 0.1, this.random() * 1.9 - 0.95);
   }
 
   /** The Hive gives way: a groan from deep inside, and then everything comes down. */
@@ -617,13 +843,13 @@ export class Sounds {
     for (let i = 0; i < 10; i++) this.drop(0.12 + this.random() * 0.8, 0.12, pan + this.random() - 0.5);
   }
 
-  /** A master steps out of the tunnel: a horn far down the line, or six throats at once. */
+  /** A master steps out of the tunnel: a horn far down the line, or ten throats at once. */
   master(kind: ZombieKind): void {
     if (kind === 'conductor') {
       for (const freq of [138, 174, 207]) this.tone({ wave: 'sawtooth', freq, to: freq * 0.985, gain: 0.13, attack: 0.18, decay: 2.1, hall: 1 });
       this.tone({ freq: 41, to: 33, gain: 0.8, attack: 0.3, decay: 2.4, hall: 0.6 });
     } else {
-      for (let i = 0; i < 6; i++) this.roar(1.5 + this.random(), 66 + i * 31, 0.24, (i - 2.5) * 0.3);
+      for (let i = 0; i < 8; i++) this.roar(1.5 + this.random(), 58 + i * 25, 0.21, (i - 3.5) * 0.22);
     }
   }
 
@@ -987,6 +1213,7 @@ export class SoundPlayer {
   private music: Music | null = null;
   private loudness = 0.8;
   private musicLoudness = 0.5;
+  private musicWanted = false;
   private ambienceLoudness = 0.6;
 
   /** Call from a key press or click. */
@@ -1001,8 +1228,9 @@ export class SoundPlayer {
       this.sounds = new Sounds(this.context, Math.random, to);
       this.sounds.volume = this.loudness;
       this.sounds.ambience.volume = this.ambienceLoudness;
-      this.music = new Music(this.context, Math.random, this.sounds.behind);
+      this.music = new Music(this.context, this.sounds.behind);
       this.music.volume = this.musicLoudness;
+      if (this.musicWanted) void this.music.ready();
     }
     void this.context.resume();
   }
@@ -1034,6 +1262,12 @@ export class SoundPlayer {
 
   play(what: (sounds: Sounds) => void): void {
     if (this.sounds) this.safely(() => what(this.sounds!));
+  }
+
+  /** Loads the whole score, now that nothing more important is waiting. */
+  loadMusic(): void {
+    this.musicWanted = true;
+    void this.music?.ready();
   }
 
   /** Call every frame. */

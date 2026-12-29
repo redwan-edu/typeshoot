@@ -1,7 +1,9 @@
 import {
-  AROUND_YOU, ARRIVED, ATTACKS, ATTACK_FIRST_DELAY, BODIES, BURST_RADIUS, DEATH, KNEELS, LANES, LUNGE_RANGE, MASTERS, PILLARS, PLAYER, SCREAM_BOOST, SLOW, SPAWN, SPREE, STRIKES, STUMBLE, SWING_END, SWIPE, THROWN, TIERS, VANISHED_FOR, ZOMBIES, nearest,
-  type AttackKind, type Difficulty, type PowerKind, type ZombieKind,
+  AROUND_YOU, ARRIVED, ATTACKS, ATTACK_FIRST_DELAY, BODIES, BREACH, BURST_RADIUS, DEATH, HIVE, KNEELS, LANES, LUNGE_RANGE, MASTERS, PILLARS, PLAYER, POISON, SCREAM_BOOST, SHIELD, SLOW, SPAWN, SPREE, STRIKES, STUMBLE, SWING_END, SWIPE, THROWN, VANISHED_FOR, ZOMBIES, nearest,
+  WORD_PACE, type AttackKind, type Difficulty, type PowerKind, type ZombieKind,
 } from '../config/tuning';
+import { levelOf } from '../config/levels';
+import type { WeaponKind } from '../config/weapons';
 import { movePlayer, type PlayerBody } from '../player/movement';
 import { Score } from '../score/score';
 import { TypingStats } from '../score/typingStats';
@@ -10,7 +12,9 @@ import { canSee } from '../world/sight';
 import { ROUTES, follow, lastsFor, type Entrance, type Place } from '../zombies/entrances';
 import { Arrivals } from './arrivals';
 import { apart, laneFits, roomAt, separate, shuffle, step, turnAndMeasure, type Walker } from './crowd';
+import { Magazines } from './magazines';
 import { Powers, type Canister } from './powers';
+import { joined, type Area, type Shield } from './shield';
 import { SlowMotion } from './slowMotion';
 
 interface Spot {
@@ -29,8 +33,12 @@ export type Doing =
   | { readonly name: 'kneeling'; time: number }
   /** Warning, then the attack itself. Details are in `Simulation.attack`. */
   | { readonly name: 'attacking'; readonly kind: AttackKind; time: number; readonly from: Spot }
-  /** Bouncing off the barricade after a lunge that missed. */
-  | { readonly name: 'reeling'; time: number; readonly from: Spot; readonly to: Spot }
+  /** Bouncing off the barricade after a lunge that missed, or The Hive when it loses a body. */
+  | { readonly name: 'reeling'; time: number; readonly lasts: number; readonly from: Spot; readonly to: Spot }
+  /** The Hive, rearing up in front of the barricade. */
+  | { readonly name: 'breaching'; time: number }
+  /** The Hive has broken through: it leaps onto you and drowns you in poison. */
+  | { readonly name: 'drowning'; time: number; readonly from: Spot; readonly to: Spot }
   /** At the barricade: raises a hand and strikes at you. */
   | { readonly name: 'striking'; time: number; readonly hand: Hand; landed: boolean }
   /** Thrown back by the shockwave, then getting up. */
@@ -73,6 +81,8 @@ export interface Zombie extends Walker {
   strikeIn: number;
   /** The body it is climbing over. */
   over: number | null;
+  /** How fast it turns round its own middle, in radians per second. Only The Hive does. */
+  spin: number;
 }
 
 export interface Attack {
@@ -86,18 +96,37 @@ export interface Attack {
   timeLeft: number;
 }
 
-/** What the weapon is locked onto. Without a zombie it is the canister. */
+/** A lump of poison that one of The Hive's bodies throws at the walkway. */
+export interface Glob {
+  readonly id: number;
+  readonly zombieId: number;
+  /** The body that throws it. */
+  readonly head: number;
+  /** Where on the walkway it comes down. */
+  readonly x: number;
+  /** Seconds until then. It leaves the hand when POISON.travel of them are left. */
+  timeLeft: number;
+}
+
+/** What you are typing. Without a zombie it is the canister, or the shield. */
 export interface Target {
   readonly word: Word;
   readonly zombie: Zombie | null;
+  readonly shield?: true;
 }
 
 /** What hurt the player. */
-export type Cause = 'claw' | AttackKind;
+export type Cause = 'claw' | 'poison' | 'breach' | AttackKind;
 /** What took a word from a zombie: your gun, a bursting Bloater, or the chain laser. */
 export type Blow = 'shot' | 'burst' | 'chain';
 
 export type GameEvent =
+  /** A level begins, or everyone in it is dead. The first one is 1. */
+  | { type: 'level'; level: number }
+  | { type: 'cleared'; level: number }
+  /** The magazine is empty, or you have a moment to spare: the gun in your hands is being reloaded, and is ready again. */
+  | { type: 'reload'; weapon: WeaponKind }
+  | { type: 'reloaded'; weapon: WeaponKind }
   /** `letter` counts from 0. Without a zombie the shot hits the canister. `final` finishes the word. */
   | { type: 'shot'; zombieId: number | null; head: number; letter: number; length: number; final: boolean }
   | { type: 'misfire' }
@@ -117,9 +146,24 @@ export type GameEvent =
   | { type: 'canister'; kind: PowerKind }
   | { type: 'power'; kind: PowerKind }
   | { type: 'blackout' }
-  | { type: 'warning'; kind: AttackKind; zombieId: number }
-  /** An attack comes down, whether or not you were standing there. */
-  | { type: 'landed'; kind: AttackKind; x: number }
+  /** `slower`: the warning takes so many times as long as usual. */
+  | { type: 'warning'; kind: AttackKind; zombieId: number; slower: number }
+  /** An attack comes down, whether or not you were standing there. `stopped` by your shield. */
+  | { type: 'landed'; kind: AttackKind; x: number; stopped: boolean }
+  /** The Hive's bodies raise their arms, each with a lump of poison. */
+  | { type: 'gathers'; zombieId: number; globs: readonly Glob[]; slower: number }
+  /** A lump comes down, whether or not you were standing there. */
+  | { type: 'splashed'; glob: Glob; stopped: boolean }
+  /** You typed a letter of the shield's word. `letter` counts from 0. */
+  | { type: 'charged'; letter: number; length: number }
+  /** The word is complete: the wall stands. */
+  | { type: 'shielded'; areas: readonly Area[] }
+  /** It has done its work and is gone. */
+  | { type: 'unshielded' }
+  /** The Hive rears up in front of the barricade. */
+  | { type: 'rears'; zombieId: number }
+  /** It breaks through the barricade here. */
+  | { type: 'breached'; zombieId: number; x: number }
   /** It raises a hand to strike. */
   | { type: 'raised'; zombieId: number }
   /** A hand comes down, whether or not it reaches you. */
@@ -132,13 +176,14 @@ export type GameEvent =
   | { type: 'pushback' }
   | { type: 'death'; cause: Cause; zombieId: number };
 
-const REEL_TIME = 2.2;
+/** Seconds the Brute needs to get over a lunge that missed. */
+export const REEL_TIME = 2.2;
 
 /** Fills in everything about a zombie that has a usual starting value. */
 export function makeZombie({ word, typed = 0, ...about }: Pick<Zombie, 'id' | 'kind'> & Partial<Zombie> & { word?: string; typed?: number }): Zombie {
   const x = about.x ?? 0;
   return {
-    x, distance: SPAWN.distance, lane: x, drift: 0, speed: 0, facing: 0, pace: 1, height: 0, doing: { name: 'walking' }, attackIn: ATTACK_FIRST_DELAY, stumbleIn: 3, strikeIn: SWIPE.first, over: null,
+    x, distance: SPAWN.distance, lane: x, drift: 0, speed: 0, facing: 0, pace: 1, height: 0, doing: { name: 'walking' }, attackIn: ATTACK_FIRST_DELAY, stumbleIn: 3, strikeIn: SWIPE.first, over: null, spin: 0,
     words: word === undefined ? [] : [{ text: word, typed, head: 0 }], coming: [], ...about,
   };
 }
@@ -148,12 +193,25 @@ const finished = ({ text, typed }: Word): boolean => typed >= text.length;
 /** Words it still takes to kill this zombie. */
 export const wordsLeft = (z: Zombie): number => z.words.length + z.coming.length;
 
+/** A letter you typed while the gun was being reloaded. It is fired as soon as that is possible. */
+interface Owed {
+  readonly word: Word;
+  /** Null for the canister. */
+  readonly zombieId: number | null;
+  readonly letter: number;
+  readonly final: boolean;
+}
+/** Seconds between two shots that were owed. */
+const QUICK_FIRE = 0.055;
+
 const lettersIn = (text: string): number => text.replaceAll(' ', '').length;
 
 export interface RunOptions {
   difficulty?: Difficulty;
   /** Whether a type of zombie can be drawn yet. Until then it doesn't arrive. */
   ready?: (kind: ZombieKind) => boolean;
+  /** The gun in your hands at the start. */
+  weapon?: WeaponKind;
 }
 
 /** All gameplay rules. Knows nothing about graphics, so it can be tested on its own. */
@@ -167,6 +225,12 @@ export class Simulation {
   /** The dead that still lie around, oldest first. */
   bodies: Body[] = [];
   attack: Attack | null = null;
+  /** The Hive's poison, in its hands and in the air. */
+  globs: Glob[] = [];
+  /** What you can raise against the poison that is coming, or have raised. */
+  shield: Shield | null = null;
+  /** The poison that comes now takes so many times as long to gather as usual. */
+  private patience = 1;
   /** The word the weapon is locked onto. */
   locked: Word | null = null;
   moveDirection = 0;
@@ -180,18 +244,26 @@ export class Simulation {
   invulnerableFor = 0;
   /** Developer option: attacks never cost a strike. */
   damageOff = false;
-  /** Developer option: added to the tier reached through kills. */
-  tierBoost = 0;
+  /** Developer option: you have skipped a level. */
+  skipped = false;
   /** Developer option: no new zombies arrive by themselves. */
   spawningOff = false;
   /** False when the dead turn to ash, so nobody has to climb over them. */
   bodiesStay = true;
 
   private nextId = 1;
+  /** What is left in your guns. */
+  readonly guns: Magazines;
+  /** Letters that wait for the gun. */
+  private owed: Owed[] = [];
+  private nextShot = 0;
+
   private readonly arrivals: Arrivals;
   private readonly bag: WordBag;
   /** Words that something else took away while you may still be typing them. */
   private vanished: { text: string; typed: number; left: number; following: boolean }[] = [];
+  /** The word you were typing when you began the one of the shield. */
+  private interrupted: Word | null = null;
   private events: GameEvent[] = [];
   private readonly slow = new SlowMotion();
   /** Seconds of your own time in which nothing can hurt you, because a master is dying. */
@@ -201,20 +273,47 @@ export class Simulation {
   /** How long ago the last kills were. */
   private lately: number[] = [];
 
-  constructor(private readonly random: () => number = Math.random, { difficulty = 'normal', ready = () => true }: RunOptions = {}) {
+  constructor(private readonly random: () => number = Math.random, { difficulty = 'normal', ready = () => true, weapon = 'sniper' }: RunOptions = {}) {
+    this.guns = new Magazines(weapon);
     this.difficulty = difficulty;
     this.arrivals = new Arrivals(random, difficulty, ready);
     this.bag = new WordBag(random);
     this.powers = new Powers(random);
   }
 
-  get tier(): number {
-    const earned = TIERS.filter((t) => this.kills >= t.fromKills).length - 1;
-    return Math.min(earned + this.tierBoost, TIERS.length - 1);
+  /** The level you are in. The first one is 1. */
+  get level(): number {
+    return this.arrivals.level;
+  }
+
+  /** Levels behind you. */
+  get cleared(): number {
+    return this.arrivals.cleared;
+  }
+
+  /** How many of this level are dead, and how many there are in all. */
+  get progress(): { killed: number; total: number } {
+    return this.arrivals.progress(this.zombies.length);
+  }
+
+  /** Developer option: goes to this level at once. */
+  skipTo(level: number): void {
+    this.skipped = true;
+    this.zombies = [];
+    this.attack = null;
+    this.globs = [];
+    this.arrivals.begin(level);
+    this.arrivals.cleared = level - 1;
+  }
+
+  /** Another gun in your hands. */
+  takeWeapon(kind: WeaponKind): void {
+    if (this.guns.take(kind)) this.events.push({ type: 'reload', weapon: kind });
   }
 
   get target(): Target | null {
     const word = this.locked;
+    if (word && word === this.shield?.word) return { word, zombie: null, shield: true };
     return word && { word, zombie: this.zombies.find((z) => z.words.includes(word)) ?? null };
   }
 
@@ -243,12 +342,18 @@ export class Simulation {
     return canSee(this.player.x, zombie.x, zombie.distance);
   }
 
+  /** Whether this word is turned towards you. Only The Hive has heads on all sides. */
+  canRead(zombie: Zombie, { head }: Word): boolean {
+    return this.isVisible(zombie) && (zombie.kind !== 'hive' || Math.abs(turnedAway(zombie, head, this.player.x)) < HIVE.reads);
+  }
+
   /** Everything that can be typed now, nearest first. */
   targets(): Target[] {
     const near = this.zombies.filter((z) => this.isVisible(z)).sort((a, b) => a.distance - b.distance);
-    const seen: Target[] = near.flatMap((zombie) => zombie.words.map((word) => ({ word, zombie })));
+    const seen: Target[] = near.flatMap((zombie) => zombie.words.filter((word) => !finished(word) && this.canRead(zombie, word)).map((word) => ({ word, zombie })));
     const { canister, canBeShot } = this.powers;
-    if (canister && canBeShot && this.blackout === 0) seen.push({ word: canister.word, zombie: null });
+    if (canister && canBeShot && this.blackout === 0 && !finished(canister.word)) seen.push({ word: canister.word, zombie: null });
+    if (this.shield && !this.shield.up) seen.push({ word: this.shield.word, zombie: null, shield: true });
     return seen;
   }
 
@@ -275,8 +380,9 @@ export class Simulation {
     // Whatever has to do with your fingers keeps to your own time.
     for (const word of this.vanished) word.left -= real;
     this.vanished = this.vanished.filter((word) => word.left > 0);
-    if (this.targets().length > 0) this.typing.time += real;
+    this.typing.pass(real, this.targets().length > 0);
     movePlayer(this.player, this.moveDirection, dt);
+    this.updateGun(real);
 
     // Nearest first, so those behind can react to those in front.
     this.zombies.sort((a, b) => a.distance - b.distance);
@@ -284,22 +390,40 @@ export class Simulation {
     const theirs = dt * this.powers.pace;
     for (const z of this.zombies) this.move(z, theirs);
     this.keepApart(theirs);
+    // The Hive may have broken through.
+    if (this.dead) return;
     this.updateAttacks(theirs);
     if (this.dead) return;
+    this.updatePoison(theirs);
+    if (this.dead) return;
+    this.updateShield(theirs);
     this.updateSwipes(theirs);
     if (this.dead) return;
     this.updatePowers(dt);
     if (this.spawningOff) return;
-    const kind = this.arrivals.next(dt, this);
+    const kind = this.arrivals.next(dt, this.zombies);
+    const news = this.arrivals.takeNews();
+    if (news === 'begins') this.events.push({ type: 'level', level: this.level });
+    else if (news === 'cleared') {
+      this.events.push({ type: 'cleared', level: this.level });
+      if (this.guns.fillUp()) this.events.push({ type: 'reload', weapon: this.guns.kind });
+    }
     if (this.arrivals.hushed) this.events.push({ type: 'hush' });
     if (!kind) return;
-    if (this.spawn(kind)) this.arrivals.arrived(this.zombies.at(-1)!, this);
+    if (this.spawn(kind)) this.arrivals.arrived(this.zombies.at(-1)!);
     else this.arrivals.failed();
   }
 
-  typeLetter(letter: string): void {
+  /** `late` is how many seconds after the last update the key went down. */
+  typeLetter(letter: string, late = 0): void {
     if (this.dead) return;
     const expects = ({ text, typed }: { text: string; typed: number }) => text[typed] === letter;
+    const { shield } = this;
+    // There is no time to finish another word first.
+    if (shield && !shield.up && this.locked && this.locked !== shield.word && !expects(this.locked) && expects(shield.word)) {
+      this.interrupted = this.locked;
+      this.locked = shield.word;
+    }
     if (!this.locked) {
       const gone = this.vanished.find(expects);
       if (!gone?.following) this.locked = this.targets().find(({ word }) => expects(word))?.word ?? null;
@@ -312,7 +436,7 @@ export class Simulation {
     }
     const { target } = this;
     if (!target || !expects(target.word)) {
-      this.typing.miss(target ? target.word.text[target.word.typed]! : null);
+      this.typing.miss(target?.word ?? null, target?.word.typed ?? 0, letter, late);
       this.score.typo();
       this.events.push({ type: 'misfire' });
       return;
@@ -320,26 +444,113 @@ export class Simulation {
     const { word, zombie } = target;
     const at = word.typed++;
     if (word.text[word.typed] === ' ') word.typed++;
-    this.typing.hit();
+    this.typing.hit(word, at, late);
     this.score.letter();
     const final = finished(word);
     const { length } = word.text;
-    this.events.push({ type: 'shot', zombieId: zombie?.id ?? null, head: word.head, letter: at, length, final });
+    if (target.shield) {
+      this.events.push({ type: 'charged', letter: at, length });
+      if (final) this.raiseShield();
+      return;
+    }
+    // You can always go on typing. While the gun is being reloaded, the shots have to wait.
+    if (final) {
+      this.locked = null;
+      // Its shots wait for the new magazine, but a finished word counts at once where every second does.
+      if (zombie && !this.guns.ready) this.holdUp(zombie);
+    }
+    this.owed.push({ word, zombieId: zombie?.id ?? null, letter: at, final });
+    if (this.owed.length === 1 && this.guns.ready) this.fireNext();
+  }
+
+  /** Fires the first letter that waits, if what it was meant for is still there. */
+  private fireNext(): void {
+    const { word, zombieId, letter, final } = this.owed.shift()!;
+    const zombie = this.zombies.find((z) => z.id === zombieId) ?? null;
+    if (zombie ? !zombie.words.includes(word) : this.canister?.word !== word) return;
+    const empty = this.guns.spend();
+    this.nextShot = QUICK_FIRE;
+    this.events.push({ type: 'shot', zombieId, head: word.head, letter, length: word.text.length, final });
+    if (empty) this.events.push({ type: 'reload', weapon: this.guns.kind });
     if (!final) return;
     this.score.word(lettersIn(word.text));
-    this.locked = null;
     if (!zombie) this.usePower();
     else if (this.loseWord(zombie, word, 'shot') && this.powers.chains > 0) this.chainFrom(zombie);
   }
 
+  /** `real` is your own time: slow motion doesn't slow your hands. */
+  private updateGun(real: number): void {
+    if (this.guns.update(real)) this.events.push({ type: 'reloaded', weapon: this.guns.kind });
+    this.nextShot -= real;
+    while (this.owed.length > 0 && this.guns.ready && this.nextShot <= 0) this.fireNext();
+  }
+
   releaseTarget(): void {
-    this.locked = null;
+    this.locked = this.interrupted = null;
+  }
+
+  /** Poison is on its way: a short word can stop it. It begins with a letter that nothing else needs now. */
+  private offerShield(warning: number, travel: number): void {
+    this.patience = 1;
+    if (this.shield?.up) this.events.push({ type: 'unshielded' });
+    this.shield = null;
+    const others = this.lettersOnScreen();
+    const rest = this.locked?.text.slice(this.locked.typed) ?? '';
+    const text = this.bag.pick({ grades: [1, 1], blocked: new Set([...others, ...rest]), size: 'quick' }) ?? this.bag.pick({ grades: [1, 1], blocked: others, size: 'short' });
+    if (text === null) return;
+    this.shield = { word: { text, typed: 0, head: 0 }, up: false, areas: [], left: SHIELD.stands };
+    const needs = SHIELD.look + text.length * (this.typing.rhythm ?? 0) * SHIELD.spare;
+    this.patience = clampTo((needs - travel) / warning, [1, SHIELD.most]);
+  }
+
+  /** While poison gathers, its time runs slower for those who type slower. In the air it is as fast as ever. */
+  private gathering(dt: number, timeLeft: number, travel: number): number {
+    return timeLeft > travel ? dt / this.patience : dt;
+  }
+
+  private raiseShield(): void {
+    const { attack, globs } = this;
+    const shield = this.shield!;
+    const half = POISON.width / 2;
+    shield.up = true;
+    shield.areas = joined([...(attack?.kind === 'spit' ? [attack] : []), ...globs.map(({ x }) => ({ low: x - half, high: x + half }))]);
+    this.score.word(shield.word.text.length);
+    // It has to think of something else first.
+    const thrower = this.zombies.find((z) => z.id === globs[0]?.zombieId);
+    if (thrower) thrower.attackIn += POISON.daunted;
+    this.locked = this.goBack();
+    this.events.push({ type: 'shielded', areas: shield.areas });
+  }
+
+  /** The word you left for the shield, if it is still there. */
+  private goBack(): Word | null {
+    const word = this.interrupted;
+    this.interrupted = null;
+    return word && (word === this.canister?.word || this.zombies.some((z) => z.words.includes(word))) ? word : null;
+  }
+
+  private updateShield(dt: number): void {
+    const { shield } = this;
+    if (!shield || this.attack?.kind === 'spit' || this.globs.length > 0) return;
+    if (shield.up) {
+      shield.left -= dt;
+      if (shield.left > 0) return;
+      this.events.push({ type: 'unshielded' });
+    } else {
+      const { text, typed } = shield.word;
+      this.typing.take(shield.word);
+      if (typed > 0) this.vanished.push({ text, typed, left: VANISHED_FOR, following: false });
+      // The rest of its letters may still be on their way out of your fingers. Your old word waits.
+      if (this.locked === shield.word) this.releaseTarget();
+    }
+    this.shield = null;
   }
 
   /** Takes a word from a zombie. The last one kills it: then this returns true. */
   private loseWord(z: Zombie, word: Word, by: Blow): boolean {
     z.words = z.words.filter((w) => w !== word);
     if (this.locked === word) this.locked = null;
+    if (!finished(word)) this.typing.take(word);
     if (!finished(word)) this.vanished.push({ text: word.text, typed: word.typed, left: VANISHED_FOR, following: false });
     const { kind, id } = z;
     const { head } = word;
@@ -357,7 +568,7 @@ export class Simulation {
       this.blackout = MASTERS.blackout;
       this.events.push({ type: 'blackout' });
     } else if (kind === 'hive') {
-      if (!flying(z)) z.doing = { name: 'reeling', time: 0, from: { x: z.x, distance: z.distance }, to: { x: z.x, distance: Math.min(SPAWN.distance, z.distance + MASTERS.recoil) } };
+      this.loseBody(z, head);
     } else if (kind === 'brute' && wordsLeft(z) === 1 && z.doing.name !== 'thrown') {
       // Whatever it was about to do, its leg gives way.
       if (this.attack?.zombieId === id) this.attack = null;
@@ -368,6 +579,25 @@ export class Simulation {
       z.strikeIn = SWIPE.first;
     }
     return false;
+  }
+
+  /** The Hive, reared up over the barricade, needs a little longer before it bursts through. */
+  private holdUp({ doing }: Zombie): void {
+    if (doing.name === 'breaching') doing.time = Math.max(0, doing.time - BREACH.flinch);
+  }
+
+  /** One of The Hive's bodies is shot to pieces. Whatever it was about to throw is gone, and the ring staggers. */
+  private loseBody(z: Zombie, head: number): void {
+    const { by, lasts, swing } = HIVE.recoil;
+    this.globs = this.globs.filter((g) => g.zombieId !== z.id || g.head !== head || g.timeLeft <= POISON.travel);
+    // Away from the side that was hit.
+    z.spin += swing * (Math.sign(turnedAway(z, head, this.player.x)) || 1);
+    if (z.doing.name === 'breaching') this.holdUp(z);
+    else this.stagger(z, by, lasts);
+  }
+
+  private stagger(z: Zombie, by: number, lasts: number): void {
+    z.doing = { name: 'reeling', time: 0, lasts, from: { x: z.x, distance: z.distance }, to: { x: z.x, distance: Math.min(SPAWN.distance, z.distance + by) } };
   }
 
   /** The chain laser jumps from a zombie that just died to the one nearest to it. */
@@ -383,8 +613,9 @@ export class Simulation {
 
   private updatePowers(dt: number): void {
     const { canister } = this;
-    this.powers.update(dt, this.kills, this.zombies, canister !== null && this.locked === canister.word, () => {
-      const text = this.bag.pick({ tier: this.tier, blocked: this.lettersOnScreen() });
+    // It stays while you type its word, and until the last shot has hit it.
+    this.powers.update(dt, this.kills, this.zombies, canister !== null && (this.locked === canister.word || finished(canister.word)), () => {
+      const text = this.bag.pick({ grades: levelOf(this.level).grades, blocked: this.lettersOnScreen() });
       return text === null ? null : { text, typed: 0, head: 0 };
     });
     if (this.canister && !canister) this.events.push({ type: 'canister', kind: this.canister.kind });
@@ -399,14 +630,14 @@ export class Simulation {
   /** Letters that no new word may start with. */
   private lettersOnScreen(): Set<string> {
     const { canister } = this;
-    const words = [...this.zombies.flatMap((z) => z.words), ...(canister ? [canister.word] : [])];
+    const words = [...this.zombies.flatMap((z) => z.words), ...(canister ? [canister.word] : []), ...(this.shield && !this.shield.up ? [this.shield.word] : [])];
     // The rest of The Conductor's sentence is already decided.
     const coming = this.zombies.flatMap((z) => z.coming).filter((text) => text !== null);
-    return new Set([...words.flatMap(({ text, typed }) => [text[0]!, text[typed]!]), ...coming.map((text) => text[0]!)]);
+    return new Set([...words.flatMap(({ text, typed }) => [text[0]!, text[typed] ?? text[0]!]), ...coming.map((text) => text[0]!)]);
   }
 
   private wordFor(kind: ZombieKind, blocked = this.lettersOnScreen()): string | null {
-    return this.bag.pick({ tier: this.tier, blocked, size: ZOMBIES[kind].wordSize ?? 'any', draws: TIERS[this.tier]!.draws });
+    return this.bag.pick({ grades: levelOf(this.level).grades, blocked, size: ZOMBIES[kind].wordSize ?? 'any' });
   }
 
   /** What a new zombie has to say, or null when nothing fits. */
@@ -474,9 +705,41 @@ export class Simulation {
   }
 
   private move(z: Zombie, dt: number): void {
+    const { facing } = z;
+    this.advance(z, dt);
+    if (z.kind !== 'hive') return;
+    z.facing = facing;
+    this.roll(z, dt);
+    if (this.dead || z.doing.name !== 'walking' || !atBarricade(z)) return;
+    z.doing = { name: 'breaching', time: 0 };
+    this.globs = this.globs.filter((g) => g.timeLeft <= POISON.travel);
+    this.events.push({ type: 'rears', zombieId: z.id });
+  }
+
+  /** The Hive turns round and round, but never so far that you see none of the heads that still live. */
+  private roll(z: Zombie, dt: number): void {
+    // A head whose word is finished is as good as gone, even if its shots still wait for a new magazine.
+    const living = z.words.filter((word) => !finished(word));
+    const enough = Math.min(HIVE.shows, living.length);
+    const shows = (by: number) => living.filter(({ head }) => Math.abs(turnedAway(z, head, this.player.x, by)) < HIVE.reads - 0.12).length >= enough;
+    const way = Math.sign(z.spin) || 1;
+    let wanted = way * HIVE.spin;
+    if (!shows(0)) {
+      // Whichever way is shorter.
+      let by = 0;
+      while (by < Math.PI && !shows(by) && !shows(-by)) by += 0.1;
+      wanted = (shows(by) ? 1 : -1) * HIVE.hurry;
+    } else if (!shows(way * 0.3)) wanted = -way * HIVE.spin;
+    else if (z.doing.name === 'breaching') wanted = 0;
+    z.spin += (wanted - z.spin) * Math.min(1, dt * 2.6);
+    z.facing = wrap(z.facing + z.spin * dt);
+  }
+
+  private advance(z: Zombie, dt: number): void {
     const { doing } = z;
     const before = { x: z.x, distance: z.distance };
-    if (doing.name !== 'walking') doing.time += dt;
+    const spits = doing.name === 'attacking' && doing.kind === 'spit';
+    if (doing.name !== 'walking') doing.time += spits ? this.gathering(dt, ATTACKS.spit.warning - doing.time, 0) : dt;
     switch (doing.name) {
       case 'entering':
         Object.assign(z, follow(doing.way, doing.time, place));
@@ -499,13 +762,18 @@ export class Simulation {
         return;
       }
       case 'reeling': {
-        const t = Math.min(1, doing.time / 0.9);
+        const t = Math.min(1, doing.time / (doing.lasts * 0.41));
         z.x = doing.from.x + (doing.to.x - doing.from.x) * t * (2 - t);
         z.distance = doing.from.distance + (doing.to.distance - doing.from.distance) * t * (2 - t);
         z.speed = z.drift = 0;
-        if (doing.time >= REEL_TIME) z.doing = { name: 'walking' };
+        if (doing.time >= doing.lasts) z.doing = { name: 'walking' };
         return;
       }
+      case 'breaching':
+        z.speed = z.drift = 0;
+        // Once you have typed all it had, only the shots are missing. It can't win any more.
+        if (doing.time >= BREACH.rears && !z.words.every(finished)) this.breakThrough(z);
+        return;
       case 'attacking':
         this.moveWhileAttacking(z, doing, before, dt);
         return;
@@ -532,6 +800,8 @@ export class Simulation {
     separate(standing, (z) => {
       const { name } = (z as Zombie).doing;
       if (name === 'entering' || name === 'attacking' || name === 'striking' || name === 'kneeling') return 3;
+      // Nothing on the platform can stop The Hive.
+      if ((z as Zombie).kind === 'hive') return 4;
       return ZOMBIES[z.kind].master ? 2 : name === 'thrown' || name === 'reeling' ? 1 : 0;
     });
     standing.forEach((z, i) => {
@@ -583,6 +853,8 @@ export class Simulation {
   private speedOf(z: Zombie, dt: number): number {
     const { hurry } = ZOMBIES[z.kind];
     let speed = hurry && z.distance > hurry.until ? hurry.speed : ZOMBIES[z.kind].speed * z.pace;
+    // It brings ten words of its own, so it keeps to the pace you chose for words.
+    if (z.kind === 'hive') speed *= WORD_PACE[this.difficulty];
     if (this.zombies.some((o) => o.kind === 'screamer' && o !== z)) speed *= SCREAM_BOOST;
     if (this.climbs(z)) speed *= BODIES.slow;
     if (z.doing.name === 'stumbling') {
@@ -602,13 +874,14 @@ export class Simulation {
   private updateAttacks(dt: number): void {
     const { attack } = this;
     if (attack) {
-      attack.timeLeft -= dt;
+      attack.timeLeft -= attack.kind === 'spit' ? this.gathering(dt, attack.timeLeft, ATTACKS.spit.travel) : dt;
       if (attack.timeLeft > 0) return;
       const { x } = this.player;
       const hit = x > attack.low && x < attack.high;
+      const stopped = attack.kind === 'spit' && this.shield?.up === true;
       this.attack = null;
-      this.events.push({ type: 'landed', kind: attack.kind, x: attack.x });
-      if (hit && !this.untouchable) this.takeHit(attack.kind, attack.zombieId);
+      this.events.push({ type: 'landed', kind: attack.kind, x: attack.x, stopped });
+      if (hit && !stopped && !this.untouchable) this.takeHit(attack.kind, attack.zombieId);
       else if (attack.kind === 'lunge') this.reel(attack.zombieId);
       return;
     }
@@ -617,7 +890,7 @@ export class Simulation {
       if (!kind || z.doing.name !== 'walking') continue;
       if (kind === 'lunge' ? z.distance < LUNGE_RANGE[0] || z.distance > LUNGE_RANGE[1] : z.distance > stopAt + 0.02) continue;
       z.attackIn -= dt;
-      if (z.attackIn <= 0 && !this.attack && this.isVisible(z) && (kind !== 'lunge' || this.leapIsClear(z))) this.startAttack(z, kind);
+      if (z.attackIn <= 0 && !this.attack && this.globs.length === 0 && this.isVisible(z) && (kind !== 'lunge' || this.leapIsClear(z))) this.startAttack(z, kind);
     }
   }
 
@@ -629,7 +902,8 @@ export class Simulation {
     z.attackIn = cooldown;
     z.doing = { name: 'attacking', kind, time: 0, from: { x: z.x, distance: z.distance } };
     this.attack = { kind, zombieId: z.id, x: middle, low: middle - width / 2, high: middle + width / 2, timeLeft: warning + travel };
-    this.events.push({ type: 'warning', kind, zombieId: z.id });
+    if (kind === 'spit') this.offerShield(warning, travel);
+    this.events.push({ type: 'warning', kind, zombieId: z.id, slower: kind === 'spit' ? this.patience : 1 });
   }
 
   /** True when nothing stands between the Brute and the spot it wants to jump to. */
@@ -645,7 +919,60 @@ export class Simulation {
 
   private reel(id: number): void {
     const z = this.zombies.find((o) => o.id === id);
-    if (z) z.doing = { name: 'reeling', time: 0, from: { x: z.x, distance: z.distance }, to: { x: z.x, distance: z.distance + 1.6 } };
+    if (z) this.stagger(z, 1.6, REEL_TIME);
+  }
+
+  /** The Hive's bodies throw together: the closer it comes, the more of them. */
+  private updatePoison(dt: number): void {
+    // The time until its next volley runs along, or there would be less rest in between.
+    const rests = this.globs.some((g) => g.timeLeft > POISON.travel) ? dt / this.patience : dt;
+    for (const glob of this.globs) glob.timeLeft -= this.gathering(dt, glob.timeLeft, POISON.travel);
+    const landed = this.globs.filter((g) => g.timeLeft <= 0);
+    this.globs = this.globs.filter((g) => g.timeLeft > 0);
+    const stopped = this.shield?.up === true;
+    for (const glob of landed) {
+      this.events.push({ type: 'splashed', glob, stopped });
+      // Several that come down together count as one.
+      if (!stopped && Math.abs(this.player.x - glob.x) < POISON.width / 2 && !this.untouchable) this.takeHit('poison', glob.zombieId);
+      if (this.dead) return;
+    }
+    const z = this.zombies.find((o) => o.kind === 'hive');
+    if (!z || z.doing.name === 'breaching') return;
+    // All of it has run down your shield: it shrinks back.
+    if (stopped && landed.length > 0 && this.globs.length === 0 && z.doing.name === 'walking') this.stagger(z, POISON.shrinks, HIVE.recoil.lasts);
+    z.attackIn -= rests;
+    const volley = POISON.volleys.find(({ within }) => z.distance <= within);
+    if (z.attackIn > 0 || !volley || this.attack || this.safeFor > 0 || this.globs.length > 0) return;
+    z.attackIn = volley.every;
+    this.throwTogether(z, volley.lumps);
+  }
+
+  /** `lumps` of its living bodies, those turned towards you first, each aim at another part of the walkway. */
+  private throwTogether(z: Zombie, lumps: number): void {
+    const { x } = this.player;
+    const away = (head: number) => turnedAway(z, head, x);
+    const heads = z.words.map((w) => ({ head: w.head, wish: Math.abs(away(w.head)) + this.random() * 1.2 })).sort((a, b) => a.wish - b.wish).slice(0, lumps).map(({ head }) => head);
+    const yours = POISON.lanes.reduce((best, lane) => (Math.abs(lane - x) < Math.abs(best - x) ? lane : best));
+    // One always comes to where you stand. A single one is aimed at you, more of them each take a part of the walkway.
+    const others = POISON.lanes.filter((lane) => lane !== yours).map((lane) => ({ lane, wish: this.random() })).sort((a, b) => a.wish - b.wish).slice(0, heads.length - 1).map(({ lane }) => lane);
+    const places = heads.length === 1 ? [clampTo(x, [-PLAYER.halfWidth, PLAYER.halfWidth])] : [yours, ...others].sort((a, b) => a - b);
+    // Those on its left throw to its left, so nothing crosses in the air.
+    heads.sort((a, b) => Math.sin(away(a)) - Math.sin(away(b)));
+    const globs = heads.map((head, i): Glob => ({ id: this.nextId++, zombieId: z.id, head, x: places[i]!, timeLeft: POISON.warning + POISON.travel + i * 0.05 }));
+    this.globs.push(...globs);
+    this.offerShield(POISON.warning, POISON.travel);
+    this.events.push({ type: 'gathers', zombieId: z.id, globs, slower: this.patience });
+  }
+
+  /** The Hive bursts through the barricade. Nothing can save you now. */
+  private breakThrough(z: Zombie): void {
+    if (this.damageOff) {
+      this.stagger(z, HIVE.shoved, REEL_TIME);
+      return;
+    }
+    this.strikes = STRIKES.max;
+    this.events.push({ type: 'breached', zombieId: z.id, x: z.x });
+    this.die('breach', z.id);
   }
 
   /** Whether it is climbing over a body. Now and then someone trips. */
@@ -664,10 +991,14 @@ export class Simulation {
 
   /** Zombies at the barricade stay there and strike at you, one after the other, until they are shot. */
   private updateSwipes(dt: number): void {
-    let raised = this.zombies.some((z) => z.doing.name === 'striking' && !z.doing.landed);
+    let raised = false;
+    let next: Zombie | null = null;
     for (const z of this.zombies) {
       const { doing } = z;
-      const reaches = Math.abs(z.x - this.player.x) <= armOf(z);
+      // It has better things to do with its hands.
+      if (z.kind === 'hive') continue;
+      const missing = Math.abs(z.x - this.player.x) - armOf(z);
+      const reaches = missing <= (z.strikeIn < -SWIPE.patience ? SWIPE.stretch : 0);
       if (doing.name === 'striking') {
         if (!doing.landed && doing.time >= SWIPE.lands) {
           doing.landed = true;
@@ -679,16 +1010,18 @@ export class Simulation {
           z.doing = { name: 'walking' };
           z.strikeIn = this.wait(SWIPE.rest);
         }
+        raised ||= !doing.landed;
         continue;
       }
-      if ((doing.name !== 'walking' && doing.name !== 'stumbling') || !atBarricade(z) || !reaches) continue;
+      if (missing > SWIPE.stretch || !(atBarricade(z) ? doing.name === 'walking' || doing.name === 'stumbling' : heldUp(z))) continue;
       z.strikeIn -= dt;
-      // Every hand that comes down hurts, so nobody strikes while you can't be hurt.
-      if (z.strikeIn > 0 || raised || this.safeFor > 0 || this.invulnerableFor > SWIPE.lands) continue;
-      z.doing = { name: 'striking', time: 0, hand: handOf(z) ?? (this.random() < 0.5 ? 'l' : 'r'), landed: false };
-      raised = true;
-      this.events.push({ type: 'raised', zombieId: z.id });
+      // Whoever has waited longest is next. Otherwise the same one could keep all the others waiting for ever.
+      if (reaches && z.strikeIn <= 0 && (!next || z.strikeIn < next.strikeIn)) next = z;
     }
+    // Every hand that comes down hurts, so nobody strikes while you can't be hurt.
+    if (!next || raised || this.safeFor > 0 || this.invulnerableFor > SWIPE.lands) return;
+    next.doing = { name: 'striking', time: 0, hand: handOf(next) ?? (this.random() < 0.5 ? 'l' : 'r'), landed: false };
+    this.events.push({ type: 'raised', zombieId: next.id });
   }
 
   private takeHit(cause: Cause, zombieId: number, hand: Hand = 'r'): void {
@@ -696,10 +1029,24 @@ export class Simulation {
     this.arrivals.pause(STRIKES.spawnPause);
     if (this.damageOff) return;
     this.strikes++;
+    this.blame(cause, zombieId);
     this.events.push({ type: 'strike', strikes: this.strikes, cause, zombieId, hand });
-    if (this.strikes < STRIKES.max) return;
+    if (this.strikes >= STRIKES.max) this.die(cause, zombieId);
+  }
+
+  /** Notes which word would have saved you. */
+  private blame(cause: Cause, zombieId: number): void {
+    const { shield } = this;
+    if ((cause === 'spit' || cause === 'poison') && shield && !shield.up) return this.typing.lose(shield.word, 'shield');
+    const z = this.zombies.find((o) => o.id === zombieId);
+    if (z && z.kind !== 'hive') this.typing.lose(z.words[0]!, 'hit');
+  }
+
+  private die(cause: Cause, zombieId: number): void {
     this.death = { cause, zombieId, time: 0 };
     this.attack = null;
+    this.globs = [];
+    this.shield = null;
     this.locked = null;
     this.events.push({ type: 'death', cause, zombieId });
   }
@@ -714,12 +1061,17 @@ export class Simulation {
     death.time += real;
     const { time } = death;
     const x = restsAt(this.player.x);
-    if (this.mob.length === 0) this.gather(x);
+    const drowns = death.cause === 'breach';
+    if (!drowns && this.mob.length === 0) this.gather(x);
     for (const z of this.zombies) {
       if (z.doing.name !== 'walking') z.doing.time += dt;
       const member = this.mob.find((m) => m.z === z);
       if (member) {
         this.pounce(member, x, time, dt);
+        continue;
+      }
+      if (drowns && z.id === death.zombieId) {
+        this.drown(z, x, time, real);
         continue;
       }
       const { name } = z.doing;
@@ -729,12 +1081,31 @@ export class Simulation {
         continue;
       }
       if (name !== 'walking') z.doing = { name: 'walking' };
+      if (z.kind === 'hive') {
+        this.move(z, dt);
+        continue;
+      }
       const speed = Math.max(ZOMBIES[z.kind].speed, 1.7) * z.pace;
       if (atBarricade(z)) shuffle(z, this.zombies, speed, x, dt);
       else step(z, this.zombies, speed, x, dt);
     }
     this.keepApart(dt);
-    this.strikeTogether(time);
+    if (!drowns) this.strikeTogether(time);
+  }
+
+  /** The Hive leaps through what was the barricade, and comes down on top of you. The others leave you to it. */
+  private drown(z: Zombie, x: number, time: number, dt: number): void {
+    if (z.doing.name !== 'drowning') z.doing = { name: 'drowning', time: 0, from: { x: z.x, distance: z.distance }, to: { x, distance: -BREACH.lands } };
+    const { doing } = z;
+    doing.time = time;
+    const t = Math.min(1, time / BREACH.leap);
+    z.x = doing.from.x + (doing.to.x - doing.from.x) * t;
+    z.distance = doing.from.distance + (doing.to.distance - doing.from.distance) * t;
+    z.height = PLAYER.walkwayHeight * clampTo(-z.distance / 0.4 + 0.5, [0, 1]);
+    // The heads that still live come round to look at you.
+    const nearest = z.words.map(({ head }) => turnedAway(z, head, x)).reduce((best, away) => (Math.abs(away) < Math.abs(best) ? away : best), Math.PI);
+    z.spin += (clampTo(-nearest * 4, [-3, 3]) - z.spin) * Math.min(1, dt * 6);
+    z.facing = wrap(z.facing + z.spin * dt);
   }
 
   /** Picks the nearest zombies that can jump. When there are too few, more come running out of the dark. */
@@ -805,10 +1176,13 @@ export class Simulation {
   shockwave(): void {
     const attacker = this.zombies.find((z) => z.id === this.attack?.zombieId);
     if (!attacker || !ZOMBIES[attacker.kind].master) this.attack = null;
+    this.globs = [];
     let nearest: number = THROWN.to;
     let before: Zombie | null = null;
     for (const z of [...this.zombies].sort((a, b) => a.distance - b.distance)) {
       const rules = ZOMBIES[z.kind];
+      // Even The Hive has to let go of the barricade.
+      if (z.doing.name === 'breaching') this.stagger(z, HIVE.shoved, REEL_TIME);
       if (z.doing.name === 'entering' || rules.master) continue;
       const gap = before ? Math.max(THROWN.spacing, rules.radius + ZOMBIES[before.kind].radius + (ZOMBIES[before.kind].tail ?? 0) + 0.1) : 0;
       const to = Math.max(z.distance, nearest + gap);
@@ -836,8 +1210,9 @@ export class Simulation {
   /** Some kills are worth a moment of slow motion, or a pulse of the lights. */
   private celebrate(z: Zombie, by: Blow): void {
     if (ZOMBIES[z.kind].master) {
-      this.slow.start(SLOW.master);
-      this.safeFor = SLOW.master.safe;
+      const end = z.kind === 'hive' ? SLOW.hive : SLOW.master;
+      this.slow.start(end);
+      this.safeFor = end.safe;
     } else if (by === 'shot' && z.distance <= SLOW.close.within && this.closeCallIn === 0) {
       this.closeCallIn = SLOW.close.rest;
       this.slow.start(SLOW.close);
@@ -855,6 +1230,7 @@ export class Simulation {
     if (!z) return;
     this.zombies = this.zombies.filter((o) => o !== z);
     if (this.attack?.zombieId === id) this.attack = null;
+    this.globs = this.globs.filter((g) => g.zombieId !== id || g.timeLeft <= POISON.travel);
     if (this.locked && z.words.includes(this.locked)) this.locked = null;
     this.kills++;
     this.score.kill(z.kind);
@@ -878,6 +1254,13 @@ const handOf = (z: Zombie): Hand | null => (z.kind === 'brute' && wordsLeft(z) <
 /** How often each kind falls on its face. The others fall on their back. */
 const FORWARD: Record<ZombieKind, number> = { walker: 0.5, runner: 1, spitter: 0.45, crawler: 1, armoured: 0.45, bloater: 0, screamer: 0, brute: 1, conductor: 1, hive: 1 };
 
+/** An angle between -π and π. */
+const wrap = (angle: number): number => angle - Math.round(angle / (Math.PI * 2)) * Math.PI * 2;
+
+/** How far one of The Hive's heads looks past you, in radians, once the ring has turned `by` further. Positive is to your right. */
+export const turnedAway = (z: Pick<Zombie, 'x' | 'distance' | 'facing'>, head: number, playerX: number, by = 0): number =>
+  wrap(z.facing + by + (HIVE.turns[head] ?? 0) - Math.atan2(playerX - z.x, z.distance + PLAYER.standBack));
+
 /** The word on a zombie that you are furthest into. */
 const mostTyped = (z: Zombie): Word => z.words.reduce((best, word) => (word.typed > best.typed ? word : best));
 
@@ -889,7 +1272,11 @@ const nearestLane = (x: number, lanes: readonly number[]): number => lanes.reduc
 const armOf = (z: Zombie): number => SWIPE.reach + ZOMBIES[z.kind].radius - ZOMBIES.walker.radius;
 
 /** At the barricade, close enough to strike over it. */
-const atBarricade = (z: Zombie): boolean => ZOMBIES[z.kind].stopAt === 0 && z.distance <= nearest(z.kind) + 0.02;
+const atBarricade = (z: Zombie): boolean => ZOMBIES[z.kind].stopAt === 0 && z.distance <= nearest(z.kind) + 0.05;
+
+/** Close behind the others at the barricade, with nowhere to go. It can still throw itself forward. */
+const heldUp = (z: Zombie): boolean =>
+  z.doing.name === 'walking' && ZOMBIES[z.kind].stopAt === 0 && z.distance <= nearest(z.kind) + SWIPE.over && z.speed < ZOMBIES[z.kind].speed * 0.5;
 
 /** Where your head comes to rest, for someone who stood at x. Never against a wall. */
 export const restsAt = (x: number): number => clampTo(x, [-2.3, 2.3]);

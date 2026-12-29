@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ATTACKS, type ZombieKind } from '../config/tuning';
-import type { Doing } from '../core/simulation';
+import type { Doing, Glob } from '../core/simulation';
 import { smooth } from '../player/motion';
 import type { LightProbes } from '../world/lightProbes';
 import type { LightLevels } from '../world/lightShow';
@@ -9,6 +9,7 @@ import { Biped } from './biped';
 import { Crawler } from './crawler';
 import { GAITS, type BipedName } from './gaits';
 import type { HitPlace } from './hitSpots';
+import { ERUPTS } from './deaths';
 import { Hive } from './hive';
 import { Lamp } from './lamp';
 import { LoosePiece, type Lands } from './loosePiece';
@@ -36,6 +37,8 @@ export interface PuppetInput {
   readonly eye: THREE.Vector3;
   /** The spot its attack is aimed at. */
   readonly aim?: THREE.Vector3 | null;
+  /** The poison it is about to throw. */
+  readonly globs?: readonly Glob[];
   /** How high the bodies are piled at a place. */
   readonly pile?: (x: number, z: number) => number;
 }
@@ -82,8 +85,10 @@ export class Puppet {
     const rig = (this.rig = this.body.rig);
     this.group.add(this.body.root);
     // Small differences in build, so no two look the same.
-    const tall = (this.size = 0.95 + random() * 0.1);
-    this.body.root.scale.set(tall * (0.97 + random() * 0.07), tall, tall * (0.97 + random() * 0.07));
+    const tall = (this.size = (0.95 + random() * 0.1) * (TALLER[model.name as ZombieKind] ?? 1));
+    // The Hive turns round and round, so it has to be as wide as it is long.
+    const wide = () => (model.name === 'hive' ? tall : tall * (0.97 + random() * 0.07));
+    this.body.root.scale.set(wide(), tall, wide());
     freshLook(this.body.look, random() * 20);
     this.body.shade(true);
     for (const piece of this.body.pieces.values()) piece.visible = true;
@@ -137,6 +142,7 @@ export class Puppet {
     Object.assign(last, { x, distance, fresh: false });
 
     const flying = doing.name === 'thrown' && doing.time < doing.flight;
+    if (motion instanceof Hive) motion.task = { doing, globs: input.globs ?? [] };
     motion.update({
       dt, speed: this.speed, toWorld, eye, footing: acts.footing, floor: acts.floor, crouch: acts.crouch, over: acts.over.share > 0 ? acts.over : null,
       pile: input.pile, rear: acts.now.reach, tumble: flying ? -Math.PI * 2 * smooth(0.05, 0.98, doing.time / doing.flight) : 0,
@@ -149,6 +155,8 @@ export class Puppet {
     this.body.heads.forEach(({ word }, i) => {
       word.getWorldPosition(this.foreheads[i]!);
       up.set(0, 1, 0).applyQuaternion(rig.turn[this.heads[i]!]!);
+      // Its heads look in all directions, and only the lean that you see counts.
+      if (motion instanceof Hive) up.applyQuaternion(group.quaternion);
       // Words lean along a little, but stay easy to read.
       this.tilts[i]! += (0.26 * Math.tanh(Math.atan2(up.x, Math.max(0.3, up.y)) * 1.8) - this.tilts[i]!) * Math.min(1, dt * 10);
     });
@@ -164,6 +172,7 @@ export class Puppet {
   die(fall: Fall, random: () => number, stands = 0): void {
     this.ending = { fall, stands, random };
     this.acts.dying = true;
+    if (this.motion instanceof Hive) this.motion.die();
     if (stands === 0) this.letGo();
   }
 
@@ -172,7 +181,7 @@ export class Puppet {
     if (!ending) return;
     this.ending = null;
     if (motion instanceof Hive) {
-      motion.dead = true;
+      motion.drop();
       return;
     }
     toWorld.multiplyMatrices(group.matrix, this.body.root.matrix);
@@ -185,18 +194,34 @@ export class Puppet {
     if (this.input) this.update({ ...this.input, doing: WALKING, aim: null }, dt);
   }
 
-  /** A part comes off and flies away, with `speed` in metres per second. Add its group to the scene. */
-  tear(piece: string, speed: THREE.Vector3, lands: Lands, random: () => number = Math.random): LoosePiece {
-    this.gone.add(piece);
+  /** A part comes off and flies away, with `speed` in metres per second. `more` stays joined to it. Add its group to the scene. */
+  tear([piece, ...more]: readonly [string, ...string[]], speed: THREE.Vector3, lands: Lands, random: () => number = Math.random): LoosePiece {
+    for (const name of [piece, ...more]) this.gone.add(name);
     toWorld.multiplyMatrices(this.group.matrix, this.body.root.matrix);
     const size = piece === 'arm_l' ? BULK.brute! : 1;
-    return new LoosePiece(this.body.tear(piece), piece, toWorld, speed, size, random, lands);
+    return new LoosePiece(this.body.tear(piece, ...more), piece, toWorld, speed, size, random, lands);
   }
 
   /** Where a joint is now, in the station. */
   joint(name: string, out: THREE.Vector3): THREE.Vector3 {
     const { rig } = this;
     return out.copy(rig.at[rig.find(name)]!).applyMatrix4(toWorld.multiplyMatrices(this.group.matrix, this.body.root.matrix));
+  }
+
+  /** Where one of The Hive's bodies holds its poison now, in the station. Null when it holds none. */
+  lump(head: number, out: THREE.Vector3): THREE.Vector3 | null {
+    const { motion } = this;
+    if (!(motion instanceof Hive) || !motion.throwing(head, out)) return null;
+    return out.applyMatrix4(toWorld.multiplyMatrices(this.group.matrix, this.body.root.matrix));
+  }
+
+  /** One of The Hive's mouths, in the station, and which way it looks. */
+  mouth(head: number, out: THREE.Vector3, way: THREE.Vector3): void {
+    const { motion } = this;
+    if (!(motion instanceof Hive)) return;
+    motion.mouthOf(head, out, way);
+    out.applyMatrix4(toWorld.multiplyMatrices(this.group.matrix, this.body.root.matrix));
+    way.transformDirection(toWorld);
   }
 
   /** Where a joint is on the resting body. */
@@ -210,6 +235,8 @@ export class Puppet {
     this.deadFor += dt;
     if (this.ending && this.deadFor < this.ending.stands) {
       this.stay(dt);
+      // The Hive swells up until it can't hold together any more.
+      if (this.model.name === 'hive') body.root.scale.setScalar(this.size * (1 + 0.13 * (this.deadFor / ERUPTS) ** 2 * (1 + 0.15 * Math.sin(this.deadFor * 120))));
       if (this.model.name === 'bloater') this.swell(0.5 * (this.deadFor / this.ending.stands) ** 1.6 * (1 + 0.06 * Math.sin(this.deadFor * 90)));
       return true;
     }
@@ -229,11 +256,16 @@ export class Puppet {
       rig.place();
       this.lamp?.update(toWorld, dt, null, 0);
     } else {
+      // What is left of The Hive, with all its bodies torn off, falls flat on the floor.
+      const after = this.deadFor - ERUPTS;
+      if (after > SETTLES && sunk === 0) return false;
+      const flat = smooth(0.02, 0.3, after);
+      body.root.scale.set(this.size * (1.1 + 0.1 * flat), this.size * (1.1 - 0.72 * flat), this.size * (1.1 + 0.1 * flat));
+      body.root.updateMatrix();
       group.position.y = this.height;
       group.updateMatrix();
       toWorld.multiplyMatrices(group.matrix, body.root.matrix);
-      motion.update({ dt, speed: 0, toWorld, eye: look.set(0, 0, 0), footing: 1 });
-      this.jaws.forEach((jaw) => lean(jaw, 0.5));
+      motion.update({ dt, speed: 0, toWorld, eye: look.set(0, 0, 0), footing: 0 });
       rig.place();
     }
     group.position.y -= sunk;
@@ -269,10 +301,10 @@ export class Puppet {
     this.acts.hit(place, side, strength * (this.model.name === 'brute' || this.model.name === 'conductor' ? 0.5 : 1));
   }
 
-  /** This head dies: it hangs down and nothing in its face moves any more. */
-  loseHead(head: number): void {
+  /** This head dies, or all of that body when it is torn off as a `whole`. What stays hangs down, and nothing in its face moves any more. */
+  loseHead(head: number, whole = false): void {
     this.limp.add(head);
-    if (this.motion instanceof Hive) this.motion.limp.add(head);
+    if (this.motion instanceof Hive) this.motion.lose(head, whole);
   }
 
   dispose(): void {
@@ -284,17 +316,12 @@ export class Puppet {
 
   private bend(): void {
     const { rig, acts } = this;
-    if (this.model.name === 'hive') {
-      rig.twist(rig.find('hips'), lean(turn, acts.now.bend * 0.006 - acts.shove * 0.35));
-      acts.bendBody(rig, [], [rig.find('neck')]);
-    } else {
-      acts.bendBody(rig, this.model.name === 'crawler' ? [] : this.spine, this.neck);
-    }
+    acts.bendBody(rig, this.model.name === 'crawler' ? [] : this.spine, this.neck);
   }
 
   private moveHands(moment: Moment, dt: number): void {
     const { name } = this.model;
-    if (name === 'crawler' || name === 'hive') {
+    if (name === 'crawler') {
       // Their hands are busy walking, except for the one that strikes.
       if (this.acts.swipe.share > 0.01) this.acts.moveHands(this.rig, moment, { toWorld }, [this.acts.swipe.hand]);
       return;
@@ -351,14 +378,19 @@ export class Puppet {
 
   /** Mouths hang open and move; eyes follow you even when the head does not. */
   private moveFaces(eye: THREE.Vector3): void {
-    const { rig, acts, jaws, eyes, time } = this;
-    jaws.forEach((jaw, i) => lean(jaw, this.limp.has(i) ? 0.62 : i === 0 ? acts.jaw : 0.18 + 0.16 * Math.max(0, Math.sin(time * (1.1 + i * 0.23) + i * 2)), 0.05 * Math.sin(time * 1.3 + i)));
+    const { rig, acts, jaws, eyes, time, motion } = this;
+    // The Hive's faces look in all directions, so left and right are different ones for each of them.
+    const hive = motion instanceof Hive ? motion : null;
+    const asItSees = (own: THREE.Quaternion, head: number) => hive && own.premultiply(hive.turnOf(head).to).multiply(hive.turnOf(head).back);
+    jaws.forEach((jaw, i) => asItSees(lean(jaw, hive ? hive.mouths[i]! : acts.jaw, 0.05 * Math.sin(time * 1.3 + i)), i));
     look.copy(eye).applyMatrix4(toBody.copy(toWorld).invert());
     for (const { turn: own, bone, head, own: n } of eyes) {
       if (this.limp.has(n)) continue;
       other.copy(look).sub(rig.at[bone]!).applyQuaternion(turn.copy(rig.turn[head]!).invert()).normalize();
+      if (hive) other.applyQuaternion(hive.turnOf(n).back);
       const away = lookAround(time, n);
       own.setFromEuler(angle.set(THREE.MathUtils.clamp(-Math.asin(THREE.MathUtils.clamp(other.y, -1, 1)), -0.35, 0.35), THREE.MathUtils.clamp(Math.atan2(other.x, other.z) + away, -0.5, 0.5), 0, 'YXZ'));
+      asItSees(own, n);
     }
     // Both only follow the head, so they are worked out once more now that they changed.
     for (const { turn: own, bone, head } of eyes) rig.turn[bone]!.multiplyQuaternions(rig.turn[head]!, own);
@@ -368,6 +400,11 @@ export class Puppet {
 
 /** How thick each kind is next to a Walker. */
 const BULK: Partial<Record<ZombieKind, number>> = { armoured: 1.2, bloater: 1.55, brute: 1.7, conductor: 1.2 };
+
+/** How much bigger than a grown man each kind is. The others were built in their own size. */
+const TALLER: Partial<Record<ZombieKind, number>> = { hive: 1.2 };
+/** Seconds until what is left of The Hive lies still for good. */
+const SETTLES = 1.2;
 
 const toWorld = new THREE.Matrix4();
 const toBody = new THREE.Matrix4();

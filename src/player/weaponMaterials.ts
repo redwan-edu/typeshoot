@@ -118,10 +118,10 @@ export function weaponMaterial(material: THREE.MeshStandardMaterial, surface: Su
   return material;
 }
 
-/** What burns in the energy cell of the laser rifle: slow swirls behind thick glass, brightest in the middle. */
-export function plasma(): THREE.ShaderMaterial {
+/** What burns in the energy cell of the laser rifle: slow swirls behind thick glass, brightest in the middle. They turn around the line through x and y. */
+export function plasma(x = -0.03, y = 0.12): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uNoise: shared.uNoise, uTime: { value: 0 }, uCharge: { value: 1 } },
+    uniforms: { uNoise: shared.uNoise, uTime: { value: 0 }, uCharge: { value: 1 }, uAxis: { value: new THREE.Vector2(x, y) } },
     vertexShader: /* glsl */ `
       varying vec3 vAt;
       varying float vFacing;
@@ -134,16 +134,50 @@ export function plasma(): THREE.ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform sampler2D uNoise;
       uniform float uTime, uCharge;
+      uniform vec2 uAxis;
       varying vec3 vAt;
       varying float vFacing;
       void main() {
-        vec2 at = vec2( vAt.z * 3.1, atan( vAt.y - 0.12, vAt.x + 0.03 ) * 0.12 );
+        vec2 at = vec2( vAt.z * 3.1, atan( vAt.y - uAxis.y, vAt.x - uAxis.x ) * 0.12 );
         float slow = texture2D( uNoise, at + vec2( uTime * 0.05, uTime * 0.013 ) ).r;
         float quick = texture2D( uNoise, at * 2.7 + vec2( - uTime * 0.11, slow * 0.25 ) ).g;
         float heat = smoothstep( 0.3, 0.85, slow * 0.6 + quick * 0.5 );
         float deep = pow( vFacing, 1.6 );
         vec3 glow = mix( vec3( 0.030, 0.0012, 0.001 ), vec3( 0.26, 0.006, 0.003 ), deep ) + vec3( 1.05, 0.085, 0.02 ) * heat * heat * deep;
         gl_FragColor = vec4( glow * uCharge + 0.004, 1.0 );
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+/** The bar of light over the laser rifle: fifteen small blocks that go out one after the other, in the colours of the display. */
+export function chargeBar(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uCharge: { value: 1 }, uOn: { value: 1 } },
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime, uCharge, uOn;
+      varying vec2 vUv;
+      void main() {
+        vec2 at = vec2( vUv.x, 1.0 - vUv.y );
+        // A thin frame, and the blocks inside it.
+        vec2 edge = min( at, 1.0 - at ) * vec2( 3.6, 1.0 );
+        float frame = 1.0 - smoothstep( 0.03, 0.085, min( edge.x, edge.y ) );
+        float row = ( at.x - 0.045 ) / 0.91 * 15.0;
+        float inside = step( 0.0, row ) * step( row, 15.0 ) * step( 0.2, at.y ) * step( at.y, 0.8 );
+        float block = smoothstep( 0.08, 0.16, fract( row ) ) * smoothstep( 0.92, 0.84, fract( row ) ) * inside;
+        float lit = step( floor( row ) + 0.5, uCharge * 15.0 + 0.49 );
+        vec3 colour = mix( vec3( 1.0, 0.16, 0.05 ), vec3( 0.16, 0.85, 1.0 ), smoothstep( 0.2, 0.42, uCharge ) );
+        float flicker = 0.88 + 0.12 * sin( uTime * 31.0 + at.y * 9.0 ) * sin( uTime * 7.3 );
+        float lines = 0.82 + 0.18 * sin( at.y * 40.0 - uTime * 6.0 );
+        gl_FragColor = vec4( colour * ( frame * 0.5 + block * mix( 0.07, 0.85, lit ) ) * flicker * lines * uOn, 1.0 );
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

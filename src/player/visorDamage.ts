@@ -1,6 +1,11 @@
-import * as THREE from 'three';
-
+// Everything here works without the page, so that it can be painted in the background: see visorWorker.ts.
 const SIZE = 1024;
+
+/** A finished picture: red, green, blue and alpha of every pixel. */
+export interface Painting {
+  readonly size: number;
+  readonly pixels: Uint8Array<ArrayBuffer> | Float32Array<ArrayBuffer>;
+}
 
 /** The same row of random numbers every time, so the visor always breaks the same way. */
 function dice(seed: number): () => number {
@@ -11,10 +16,8 @@ function dice(seed: number): () => number {
   };
 }
 
-function canvas(): CanvasRenderingContext2D {
-  const sheet = document.createElement('canvas');
-  sheet.width = sheet.height = SIZE;
-  return sheet.getContext('2d', { willReadFrequently: true })!;
+function canvas(): OffscreenCanvasRenderingContext2D {
+  return new OffscreenCanvas(SIZE, SIZE).getContext('2d', { willReadFrequently: true })!;
 }
 
 type Point = readonly [number, number];
@@ -23,7 +26,7 @@ type Point = readonly [number, number];
  * Broken glass: rays from the point of impact, joined by rings. Red and green hold how much each splinter is tilted
  * (half is not at all), blue holds the cracks between them.
  */
-export function crackedGlass(): THREE.Texture {
+export function crackedGlass(): Painting {
   const random = dice(41);
   const centre: Point = [SIZE * 0.79, SIZE * 0.385];
   const rays = 15;
@@ -84,14 +87,14 @@ export function crackedGlass(): THREE.Texture {
   const both = paint.getImageData(0, 0, SIZE, SIZE);
   const { data } = draw.getImageData(0, 0, SIZE, SIZE);
   for (let i = 0; i < data.length; i += 4) both.data[i + 2] = data[i]!;
-  return texture(both);
+  return painting(both);
 }
 
 /**
  * Blood on glass, stored as height: a higher number means it is there sooner. Raising the level makes drops grow,
  * join and run together, as the real thing does.
  */
-export function bloodOnGlass(): THREE.Texture {
+export function bloodOnGlass(): Painting {
   const random = dice(977);
   const draw = canvas();
   draw.fillStyle = '#000';
@@ -140,7 +143,7 @@ export function bloodOnGlass(): THREE.Texture {
     if (edge(x, y) > 0.5 + random() * 0.4) drop(x, y, 2 + random() * 5, 0.9);
   }
   draw.setTransform(1, 0, 0, 1, 0, 0);
-  return texture(draw.getImageData(0, 0, SIZE, SIZE));
+  return painting(draw.getImageData(0, 0, SIZE, SIZE));
 }
 
 /** Direction of the claws across the texture, and how far from its middle they start and end. */
@@ -150,7 +153,7 @@ export const CLAWS = { along: [-0.84, 0.54], reach: 0.5 } as const;
  * Four claws torn across the glass, from the upper right to the lower left, with blood that runs down from them.
  * Red holds the height of the blood, like the other maps. Green tells for each run how late it gets there.
  */
-export function clawsOnGlass(): THREE.Texture {
+export function clawsOnGlass(): Painting {
   const random = dice(1409);
   const blood = new Float32Array(SIZE * SIZE);
   const late = new Uint8Array(SIZE * SIZE);
@@ -225,11 +228,11 @@ export function clawsOnGlass(): THREE.Texture {
   const data = new Uint8ClampedArray(SIZE * SIZE * 4);
   // However much there is, the height keeps rising a little, so thick blood never turns flat.
   blood.forEach((height, i) => data.set([255 * (1 - Math.exp(-height * 0.95)), late[i]!, 0, 255], i * 4));
-  return texture(new ImageData(data, SIZE, SIZE));
+  return painting(new ImageData(data, SIZE, SIZE));
 }
 
 /** Acid that burst on the glass right in front of your eyes and runs down. A height map, like the blood. */
-export function acidOnGlass(): THREE.Texture {
+export function acidOnGlass(): Painting {
   const random = dice(2311);
   const draw = canvas();
   draw.fillStyle = '#000';
@@ -277,11 +280,11 @@ export function acidOnGlass(): THREE.Texture {
     }
     blob(x, end, wide * 1.5, 0.6);
   }
-  return texture(draw.getImageData(0, 0, SIZE, SIZE));
+  return painting(draw.getImageData(0, 0, SIZE, SIZE));
 }
 
 /** Drops of water. Red and green hold the way the surface faces, blue how thick the water is there. */
-export function dropsOnGlass(): THREE.Texture {
+export function dropsOnGlass(): Painting {
   const random = dice(5);
   const image = new ImageData(SIZE, SIZE);
   for (let i = 0; i < SIZE * SIZE; i++) image.data.set([128, 128, 0, 255], i * 4);
@@ -305,15 +308,45 @@ export function dropsOnGlass(): THREE.Texture {
       }
     }
   }
-  return texture(image);
+  return painting(image);
 }
 
-function texture({ data }: ImageData): THREE.Texture {
-  const made = new THREE.DataTexture(new Uint8Array(data.buffer), SIZE, SIZE);
-  made.magFilter = THREE.LinearFilter;
-  made.minFilter = THREE.LinearMipmapLinearFilter;
-  made.generateMipmaps = true;
-  made.wrapS = made.wrapT = THREE.ClampToEdgeWrapping;
-  made.needsUpdate = true;
-  return made;
+/**
+ * Thick poison, as height from 0 to 1. Red holds long tongues, green round lumps. It repeats without a seam in both
+ * directions, so it can keep running down for as long as it likes.
+ */
+export function poisonOnGlass(): Painting {
+  const size = 256;
+  const random = dice(3119);
+  const pixels = new Float32Array(size * size * 4);
+  const pile = (channel: number, amount: number, wide: readonly [number, number], tall: readonly [number, number]) => {
+    for (let n = 0; n < amount; n++) {
+      const [x, y] = [random() * size, random() * size];
+      const a = size * (wide[0] + (wide[1] - wide[0]) * random());
+      const b = size * (tall[0] + (tall[1] - tall[0]) * random());
+      const [reachX, reachY] = [Math.ceil(Math.min(size / 2 - 1, a * 2.8)), Math.ceil(Math.min(size / 2 - 1, b * 2.8))];
+      const high = 0.4 + 0.6 * random();
+      for (let j = -reachY; j <= reachY; j++) for (let i = -reachX; i <= reachX; i++) {
+        const [px, py] = [(Math.floor(x) + i + size) % size, (Math.floor(y) + j + size) % size];
+        // Heavier at the lower end, as drops are.
+        const narrow = 1 + 0.55 * (j / (b * 2.8));
+        pixels[(py * size + px) * 4 + channel]! += high * Math.exp(-0.5 * ((i * narrow) / a) ** 2 - 0.5 * (j / b) ** 2);
+      }
+    }
+    // Spread evenly from 0 to 1, whatever came out.
+    let [sum, squares] = [0, 0];
+    for (let i = channel; i < pixels.length; i += 4) [sum, squares] = [sum + pixels[i]!, squares + pixels[i]! ** 2];
+    const middle = sum / (size * size);
+    const wideness = Math.sqrt(squares / (size * size) - middle * middle);
+    for (let i = channel; i < pixels.length; i += 4) pixels[i] = 1 / (1 + Math.exp((-1.55 * (pixels[i]! - middle)) / wideness));
+  };
+  pile(0, 95, [0.018, 0.042], [0.09, 0.19]);
+  pile(1, 210, [0.018, 0.04], [0.018, 0.045]);
+  return { size, pixels };
 }
+
+const painting = ({ data }: ImageData): Painting => ({ size: SIZE, pixels: new Uint8Array(data.buffer as ArrayBuffer) });
+
+/** Everything that can be on the glass. */
+export const PAINTINGS = { uCracks: crackedGlass, uBloodMap: bloodOnGlass, uDrops: dropsOnGlass, uAcidMap: acidOnGlass, uClaws: clawsOnGlass, uPoison: poisonOnGlass } as const;
+export type PaintingName = keyof typeof PAINTINGS;

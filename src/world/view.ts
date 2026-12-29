@@ -1,15 +1,16 @@
 import * as THREE from 'three';
-import { QUALITY, QUALITY_LEVELS, QualityGuard, suitableQuality, type Quality } from '../config/quality';
+import { QUALITY, QUALITY_LEVELS, QualityPilot, type Quality } from '../config/quality';
 import { SoundPlayer } from '../audio/sounds';
-import type { ThemeName } from '../audio/themes';
+import type { ThemeName } from '../audio/score';
 import { Chorus } from '../audio/voices';
-import { CAMERA, DEATH, MASTERS, PLAYER, SLOW, STRIKES, ZOMBIES, floorAt, type MasterKind, type PowerKind, type ZombieKind } from '../config/tuning';
+import { BREACH, CAMERA, DEATH, MASTERS, PLAYER, SLOW, STRIKES, ZOMBIES, floorAt, type MasterKind, type PowerKind, type ZombieKind } from '../config/tuning';
 import type { Gore, Settings } from '../config/settings';
 import { restsAt, type GameEvent, type Simulation, type Target, type Zombie } from '../core/simulation';
 import { Arcs } from '../effects/arcs';
 import { CanisterView } from '../effects/canisterView';
 import { GhostTrain } from '../effects/ghostTrain';
 import { Impacts } from '../effects/impacts';
+import { Lumps } from '../effects/lumps';
 import { flightTime } from '../effects/shots';
 import { Pools } from '../effects/pools';
 import { Aim, type Direction } from '../player/aim';
@@ -17,13 +18,14 @@ import { CameraMotion } from '../player/cameraMotion';
 import { Dying, type Moment } from '../player/dying';
 import { HeatShimmer } from '../player/heatShimmer';
 import { Knock } from '../player/knock';
-import { Kick, smooth } from '../player/motion';
+import { Follow, Kick, smooth } from '../player/motion';
 import { Visor } from '../player/visor';
 import { Weapon } from '../player/weapon';
 import { WEAPONS, WEAPON_KINDS, type WeaponKind } from '../config/weapons';
 import { ForeheadWords, type ForeheadWord } from '../ui/foreheadWords';
 import { Bodies, type BodyEvents } from '../zombies/bodies';
-import { TRAIN_COMES } from '../zombies/deaths';
+import { ERUPTS, TRAIN_COMES } from '../zombies/deaths';
+import { ENDS, heave } from '../zombies/hive';
 import { loadMoves, type Moves } from '../zombies/moves';
 import type { Ball } from '../zombies/ragdoll';
 import { ZombieModel } from '../zombies/zombieModel';
@@ -31,18 +33,21 @@ import { BURN, ZombieView, type Mark, type ZombieModels } from '../zombies/zombi
 import { Assets } from './assets';
 import { gentleLoader, nextFrame } from './gentleTextures';
 import { AttackView } from './attackView';
+import type { Barricade } from './barricade';
 import { Film } from './film';
 import { useFilmColours } from './grade';
+import { PoisonView } from './poisonView';
 import { shared } from './shared';
-import { timePicture } from './stopwatch';
+import { drawables, keepBack, prepare, rehearse, sendPictures } from './preparing';
+import { CardClock } from './stopwatch';
 import { Station, resizeShadow } from './station';
 
 /** Height of a zombie's forehead, in metres. */
 const FOREHEAD = 0.055;
 /** Kinds that arrive early in every run. The others are loaded in the background, well before their time comes. */
 const FIRST: readonly ZombieKind[] = ['walker', 'runner', 'spitter'];
-/** How many tiers ahead they are loaded. */
-const TIERS_AHEAD = 2;
+/** How many levels ahead they are loaded. */
+const LEVELS_AHEAD = 2;
 /** What a canister does, in a word. */
 export const POWER_NAMES: Record<PowerKind, string> = { freeze: 'Freeze', chain: 'Chain laser', shockwave: 'Shockwave' };
 
@@ -75,6 +80,8 @@ export class View {
   blurred = false;
   /** Something changed that a frozen picture doesn't show yet. */
   private stale = true;
+  /** What has to be done right before the next picture. */
+  private readonly errands: (() => void)[] = [];
   private visor: Visor | null = null;
   private readonly knock = new Knock();
   private dying: Dying | null = null;
@@ -86,14 +93,24 @@ export class View {
   private readonly fallen = new THREE.Group();
   readonly station: Station;
   private quality: Quality = 'medium';
-  /** Called when the quality was chosen automatically, so the next start begins with it. */
-  onQuality: (quality: Quality) => void = () => {};
-  private readonly guard = new QualityGuard();
+  /** Called when the quality was chosen automatically, so the next start begins with it. `tooMuch` is the level that was too slow, if one was. */
+  onQuality: (quality: Quality, tooMuch: Quality | null) => void = () => {};
+  private readonly pilot;
+  private readonly clock: CardClock;
   /** False once a level was picked by hand, so it is never changed automatically. */
   private automatic = true;
-  /** Getting ready for a lower level. */
-  private stepping = false;
+  /** Share of the pixels along each side that are drawn. The pilot lowers it when that is enough to keep up. */
+  private sharpness = 1;
+  /** Seconds that the graphics card still has to work hard, and the least time it has needed for a picture since then. */
+  private waking = { left: 0, best: Infinity };
+  /** The level it is getting ready for. */
+  private next: Quality | null = null;
+  /** Nobody is playing, so a change of the picture disturbs nobody. */
+  idle = true;
   private ready = false;
+  /** Everything is there, also what only appears once you play. */
+  complete = false;
+  onComplete: () => void = () => {};
   private worldTime = 0;
   private readonly zombies = new Map<number, ZombieView>();
   /** Those that are dead already, but what kills them needs another moment to get there: a shot, or the Bloater that is about to burst. */
@@ -102,8 +119,13 @@ export class View {
   private bloater: number | null = null;
   /** What happens later, in seconds of the world's own time. */
   private later: { wait: number; readonly bloater: number | null; readonly happens: () => void }[] = [];
-  /** Zombies that have lost an arm keep bleeding for a while. */
-  private stumps: { readonly view: ZombieView; left: number; next: number }[] = [];
+  /** Where something was torn off, it keeps bleeding for a while: at the first joint, away from the second. */
+  private stumps: Stump[] = [];
+  /** The master that dies right now. Your eyes are drawn to it while time stands almost still. */
+  private finale: { readonly view: ZombieView; readonly kind: ZombieKind } | null = null;
+  private readonly drawnIn = new Follow(0.5);
+  /** Seconds that blood keeps dripping from the ceiling after The Hive has burst, and how long ago that was. */
+  private rain = { left: 0, next: 0 };
   private gore: Gore = 'full';
   private readonly ghostTrain = new GhostTrain();
   private wakeIn = 0;
@@ -119,7 +141,15 @@ export class View {
   private moves: Moves | null = null;
   readonly words = new ForeheadWords();
   private readonly attacks: AttackView;
+  /** Set as soon as The Hive could come. */
+  private barricade: Barricade | null = null;
+  private readonly poison: PoisonView;
+  /** The word of the shield. */
+  private readonly shieldLabel = document.createElement('div');
+  /** Who throws now: a Spitter, or The Hive. */
+  private acidic = false;
   private readonly impacts: Impacts;
+  private readonly lumps: Lumps;
   private readonly arcs = new Arcs();
   private readonly canister: CanisterView;
   /** 0 to 1 while the zombies are frozen. */
@@ -138,10 +168,12 @@ export class View {
   /** Loads smaller pictures, because this computer starts on Low. */
   readonly lean: boolean;
 
-  /** `measures` is for a computer that is not known yet: it finds out whether that quality suits it. */
-  constructor(canvas: HTMLCanvasElement, private readonly startOn: Quality, private readonly measures: boolean) {
+  /** `tooMuch` is a level that was too slow for this computer not long ago. */
+  constructor(canvas: HTMLCanvasElement, private readonly startOn: Quality, tooMuch: Quality | null) {
+    this.pilot = new QualityPilot(tooMuch);
     this.lean = startOn === 'low';
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.clock = new CardClock(this.renderer);
     useFilmColours(this.renderer);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -157,11 +189,15 @@ export class View {
 
     this.attacks = new AttackView(this.scene);
     this.loadPicture = gentleLoader(this.renderer, this.lean);
+    this.poison = new PoisonView(this.scene);
+    this.attacks.onDrip = this.poison.drip;
+    this.shieldLabel.className = 'word shield';
     this.impacts = new Impacts(this.scene);
+    this.lumps = new Lumps(this.scene);
     this.canister = new CanisterView(this.scene);
     this.scene.add(this.arcs.ribbons.mesh, this.ghostTrain.group);
     shared.uPools.value = this.pools.places;
-    this.station = new Station(this.renderer, this.scene, [this.weapon.body, this.weapon.hands.group, this.attacks.marker]);
+    this.station = new Station(this.renderer, this.scene, [this.weapon.body, this.weapon.hands.group, this.attacks.marks.group]);
     this.motion.steps.onStep = (force) => {
       const { x } = this.camera.position;
       this.sound.play((s) => s.step(floorAt(x), force, x));
@@ -170,30 +206,88 @@ export class View {
     this.resize();
   }
 
-  /** Loads the station and gun. ?quality=high in the address wins over the saved quality. */
+  /** Loads the station and those who stand around in it: all that the start page shows. ?quality=high in the address wins over the saved quality. */
   async load(settings: Settings, onProgress: (done: number) => void): Promise<void> {
     const assets = new Assets(this.renderer.capabilities.getMaxAnisotropy(), (done) => onProgress(done * FILES), this.lean);
     const [models] = await Promise.all([
       this.station.load(assets).then(() => Promise.all(FIRST.map((kind) => ZombieModel.load(kind, assets, this.station.probes)))),
-      this.weapon.load(assets),
       loadMoves(assets).then((moves) => (this.moves = moves)),
     ]);
     for (const model of models) this.models[model.name] = model;
     assets.dispose();
-    this.shimmer = new HeatShimmer(shared.uNoise.value!);
-    this.visor = new Visor();
+    this.weapon.hide();
     this.applySettings(settings);
     const wanted = new URLSearchParams(location.search).get('quality') as Quality | null;
     if (wanted && QUALITY_LEVELS.includes(wanted)) this.setQuality(wanted);
+    this.ready = true;
     await this.warmUp((done) => onProgress(FILES + (1 - FILES) * done));
-    if (this.automatic && this.measures) await this.findQuality();
-    this.weapon.hide();
     this.station.dripped = (puddle, x, z) => puddle < AUDIBLE && this.sound.play((s) => s.ambience.drip(puddle, this.panOf(x), -z));
     this.station.onEvent = (event) => {
       if (event === 'sparks') this.sound.play((s) => s.ambience.sparks(0.5));
       else if (event === 'rumble') this.sound.play((s) => s.ambience.train());
     };
+  }
+
+  /**
+   * Loads and prepares all the rest, while the start page is already there: the gun and your hands, shots, blood, the
+   * glass in front of your eyes, and what the puddles mirror. Done one small piece at a time, so nothing gets stuck.
+   */
+  async finish(): Promise<void> {
+    const { renderer, scene, camera, station } = this;
+    const assets = new Assets(renderer.capabilities.getMaxAnisotropy(), () => {}, this.lean, this.loadPicture);
+    const [visor] = await Promise.all([Visor.make(), this.weapon.load(assets)]);
+    assets.dispose();
+    this.weapon.hide();
     this.weapon.reloading = (step) => this.sound.play((s) => s.reload(this.weapon.kind, step));
+    const shimmer = new HeatShimmer(shared.uNoise.value!);
+    // The scenery is part of it only for the puddles.
+    const rest = this.backstage.flatMap((root) => drawables(root));
+    keepBack(rest);
+    const plain = station.drawings(this.backstage, camera).filter(({ to }) => !to);
+    await prepare(renderer, [...plain, shimmer.drawing, visor.drawing]);
+    await sendPictures(renderer, rest, [], nextFrame);
+    for (let i = 0; i < rest.length; i += 2) await this.errand(() => rehearse(renderer, scene, camera, rest.slice(i, i + 2)));
+    await this.errand(() => shimmer.render(renderer, new THREE.Vector3(), 0.24, 1, 0));
+    await this.errand(() => {
+      visor.slash(1);
+      visor.state.cracked = 1;
+      visor.render(renderer, 0);
+      visor.reset();
+    });
+    [this.shimmer, this.visor] = [shimmer, visor];
+    this.complete = true;
+    // One may have been picked by hand in the meantime.
+    if (this.next) void this.changeTo(this.next, true);
+    this.sound.loadMusic();
+    this.onComplete();
+    // You could play by now. These would only be missed later on.
+    const samples = this.samples();
+    const everyone = [scene, ...samples.map(({ puppet }) => puppet.group)];
+    await prepare(renderer, [...station.drawings(everyone, camera).filter(({ to }) => to), ...this.film.drawings(!this.film.rich)]);
+    for (const sample of samples) sample.dispose();
+    station.startMirroring();
+  }
+
+  /** Does something right before the next picture is drawn, which covers whatever it leaves on the screen. */
+  private errand(what: () => void): Promise<void> {
+    return new Promise((resolve) => {
+      this.errands.push(() => {
+        what();
+        resolve();
+      });
+    });
+  }
+
+  /** Everything in the scene that belongs neither to the station nor to its light. */
+  private get backstage(): THREE.Object3D[] {
+    const { parts } = this.station;
+    const here = new Set([...this.zombies.values()].map(({ puppet }) => puppet.group as THREE.Object3D));
+    return this.scene.children.filter((o) => !parts.includes(o) && !here.has(o) && !(o instanceof THREE.Light));
+  }
+
+  /** One of each kind of zombie that is loaded, in every outfit. */
+  private samples(): ZombieView[] {
+    return Object.values(this.models).flatMap((model) => model.outfits.map((outfit, i) => new ZombieView(-1 - i, model, this.moves!, outfit)));
   }
 
   /** Loads a kind of zombie that does not arrive in every run. Until then it walks unseen. */
@@ -204,6 +298,7 @@ export class View {
       done = ZombieModel.load(kind, assets, this.station.probes).then(async (model) => {
         assets.dispose();
         await this.rehearse(model);
+        if (kind === 'hive') this.barricade ??= this.station.loosenBarricade();
         this.models[kind] = model;
       });
       this.loading.set(kind, done);
@@ -241,55 +336,31 @@ export class View {
   }
 
   /**
-   * Draws everything once behind the loading screen, hidden effects included. The graphics card prepares
-   * textures and materials the first time they are drawn, which would otherwise freeze the start of a run.
+   * Draws the start page once behind the loading screen. The graphics card prepares pictures and materials the first
+   * time they are drawn, which would otherwise freeze it for a moment.
    */
   private async warmUp(onProgress: (done: number) => void): Promise<void> {
-    const samples = Object.values(this.models).flatMap((model) => model.outfits.map((outfit, i) => new ZombieView(-1 - i, model, this.moves!, outfit)));
-    for (const { puppet } of samples) this.scene.add(puppet.group.translateZ(-6));
+    const samples = this.samples();
+    const groups = samples.map(({ puppet }) => puppet.group);
+    keepBack(this.backstage.flatMap((root) => drawables(root)));
+    for (const group of groups) this.scene.add(group.translateZ(-6));
+    const parts = [...this.station.parts, ...groups];
     const changed: { object: THREE.Object3D; visible: boolean; frustumCulled: boolean }[] = [];
-    const empty: THREE.InstancedMesh[] = [];
-    this.scene.traverse((object) => {
-      if (object instanceof THREE.Light) return;
-      const { visible, frustumCulled } = object;
-      changed.push({ object, visible, frustumCulled });
-    });
+    for (const part of parts) part.traverse((object) => changed.push({ object, visible: object.visible, frustumCulled: object.frustumCulled }));
     for (const { object } of changed) {
       object.visible = true;
       // Draws it even when it is outside the camera's view.
       object.frustumCulled = false;
-      // Cartridges and the like: there are none yet, so without this nothing would be drawn.
-      if (object instanceof THREE.InstancedMesh && object.count === 0) {
-        object.count = 1;
-        empty.push(object);
-      }
     }
     this.camera.position.set(0, PLAYER.walkwayHeight + PLAYER.eyeHeight, PLAYER.standBack);
     this.camera.updateMatrixWorld(true);
-
-    await this.station.compileAll(this.camera, onProgress);
-    for (const { puppet } of samples) puppet.group.visible = false;
-    this.weapon.body.visible = this.weapon.hands.group.visible = false;
-    this.station.photograph();
-    for (const { object } of changed) object.visible = true;
-    this.station.renderReflection(this.camera);
+    await this.station.prepareFirst(parts, this.camera, this.film.drawings(this.film.rich), onProgress);
     this.renderer.render(this.scene, this.camera);
-    this.shimmer?.render(this.renderer, new THREE.Vector3(), 0.24, 1, 0);
-    for (const rich of [true, false]) {
-      this.film.rich = rich;
-      this.film.render(this.renderer, { camera: this.camera, dt: 0, smear: 0, gun: null });
-    }
-    this.film.rich = QUALITY[this.quality].film;
-    this.visor!.slash(1);
-    this.visor!.state.cracked = 1;
-    this.visor!.render(this.renderer, 0);
-    this.visor!.reset();
+    this.film.render(this.renderer, { camera: this.camera, dt: 0, smear: 0, gun: null });
     // Reading one pixel back waits until the graphics card has really finished.
     const gl = this.renderer.getContext();
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-
     for (const { object, visible, frustumCulled } of changed) Object.assign(object, { visible, frustumCulled });
-    for (const mesh of empty) mesh.count = 0;
     for (const sample of samples) sample.dispose();
   }
 
@@ -308,35 +379,19 @@ export class View {
     shared.uGore.value = bloodless ? 0 : 1;
     if (bloodless) {
       this.pools.clear();
+      this.lumps.clear();
+      this.rain.left = shared.uSplash.value.w = 0;
       this.bodies.burn();
     }
     this.resize();
     if (settings.quality !== 'auto') this.setQuality(settings.quality);
     else if (!this.automatic || !this.ready) this.startAutomatic();
-    this.ready = true;
   }
 
-  /** Starts with what suited this computer before, and steps down if it turns out to be too slow. */
+  /** Starts with what suited this computer before, and changes with what it can do. */
   private startAutomatic(): void {
     this.automatic = true;
-    this.applyQuality(this.startOn);
-  }
-
-  /** On the first visit: draws a few pictures behind the loading screen, and picks the level this computer can keep up with. */
-  private async findQuality(): Promise<void> {
-    const { time, exact } = await timePicture(this.renderer, () => this.drawOnce());
-    const wanted = suitableQuality(this.quality, time, exact);
-    if (wanted !== this.quality) {
-      this.applyQuality(wanted);
-      await this.station.compile(this.scene, this.camera);
-    }
-    this.onQuality(wanted);
-  }
-
-  private drawOnce(): void {
-    this.station.renderReflection(this.camera);
-    this.renderer.render(this.scene, this.camera);
-    this.film.render(this.renderer, { camera: this.camera, dt: 0, smear: 0, gun: null });
+    if (!this.ready) this.applyQuality(this.startOn);
   }
 
   get currentQuality(): Quality {
@@ -346,7 +401,9 @@ export class View {
   /** Sets the quality by hand and stops automatic changes. */
   setQuality(quality: Quality): void {
     this.automatic = false;
-    this.applyQuality(quality);
+    this.sharpen(1);
+    if (this.ready) void this.changeTo(quality);
+    else this.applyQuality(quality);
   }
 
   private applyQuality(quality: Quality): void {
@@ -357,34 +414,55 @@ export class View {
     this.resize();
   }
 
+  private sharpen(sharpness: number): void {
+    if (sharpness === this.sharpness) return;
+    this.sharpness = sharpness;
+    this.station.sharpen(sharpness);
+    this.resize();
+  }
+
   /**
-   * Changes to a lower level by itself. Every shader is a different one there, and making them all at once would freeze
-   * a slow computer for seconds. So they are made in the background first, a few per frame, while the game goes on.
+   * Changes to another level. Every material is a different one there, and making them all at once would freeze the
+   * game for seconds. So they are made in the background first, while it goes on with the present one.
    */
-  private async stepDown(quality: Quality): Promise<void> {
-    this.stepping = true;
-    const { programs } = this.renderer.info;
-    const known = new Set(programs);
-    const samples = Object.values(this.models).map((model) => new ZombieView(-1, model, this.moves!, model.outfits[0]!).puppet.group);
-    const parts = new Map<THREE.Material, THREE.Object3D>();
-    for (const root of [this.scene, ...samples]) {
-      root.traverse((o) => {
-        if (o instanceof THREE.Mesh || o instanceof THREE.Points) for (const material of [o.material].flat()) parts.set(material as THREE.Material, o);
-      });
+  private async changeTo(quality: Quality, now = false): Promise<void> {
+    const waiting = this.next !== null && !now;
+    this.next = quality;
+    if (waiting) return;
+    // Another one may be picked while it still gets ready for this one.
+    while (this.complete && this.next !== this.quality) {
+      const wanted: Quality = this.next;
+      const samples = Object.values(this.models).map((model) => new ZombieView(-1, model, this.moves!, model.outfits[0]!));
+      await this.station.compileFor(wanted, [this.scene, ...samples.map(({ puppet }) => puppet.group)], this.camera);
+      for (const sample of samples) sample.dispose();
+      if (this.next === wanted) this.applyQuality(wanted);
+      this.clock.forget();
     }
-    for (const part of new Set(parts.values())) {
-      const back = this.station.pretend(quality);
-      this.renderer.compile(part, this.camera, this.scene);
-      back();
-      await nextFrame();
+    if (this.complete) this.next = null;
+  }
+
+  /** Lets the pilot decide whether this picture came too slowly. */
+  private steer(seconds: number): void {
+    if (!this.automatic || this.next || !this.complete) return;
+    const { quality, sharpness, waking } = this;
+    if (waking.left > 0) {
+      waking.left -= Math.min(seconds, 0.05);
+      waking.best = Math.min(waking.best, this.clock.time ?? Infinity);
+      // It starts out sleepy, so only the end counts.
+      if (waking.left > 0 && this.idle) return;
+      waking.left = 0;
+      if (waking.best < Infinity) this.pilot.woken(quality, waking.best);
+      return;
     }
-    const busy = () => programs!.some((program) => !known.has(program) && !(program as unknown as { isReady(): boolean }).isReady());
-    while (busy()) await nextFrame();
-    this.stepping = false;
-    // Someone may have picked a level by hand in the meantime.
-    if (!this.automatic) return;
-    this.applyQuality(quality);
-    this.onQuality(quality);
+    const choice = this.pilot.check({ quality, sharpness }, { seconds, card: this.clock.time, calm: this.idle });
+    if (!choice) return;
+    this.clock.forget();
+    if (choice === 'wake') return void (this.waking = { left: WAKES, best: Infinity });
+    this.sharpen(choice.sharpness);
+    if (choice.quality === quality) return;
+    const slower = QUALITY_LEVELS.indexOf(choice.quality) < QUALITY_LEVELS.indexOf(quality);
+    this.onQuality(choice.quality, slower ? quality : null);
+    void this.changeTo(choice.quality);
   }
 
   /** Clears everything left over from the previous run. */
@@ -394,18 +472,26 @@ export class View {
     this.doomed = [];
     this.later = [];
     this.stumps = [];
+    this.finale = null;
+    this.drawnIn.value = 0;
+    this.rain.left = 0;
+    shared.uSplash.value.w = 0;
     this.bloater = null;
     this.ghostTrain.clear();
     this.slowed = 0;
     this.shake.reset();
     this.bodies.clear();
     this.pools.clear();
+    this.barricade?.restore();
+    this.station.smother(false);
     this.attacks.clear();
+    this.poison.clear();
+    this.lumps.clear();
     this.impacts.clear();
     this.arcs.clear();
     this.canister.clear();
     this.words.clear();
-    this.words.add(this.canister.label);
+    this.words.add(this.canister.label, this.shieldLabel);
     this.cold = 0;
     this.motion.reset();
     this.knock.reset();
@@ -445,6 +531,10 @@ export class View {
       if (!a || !b) return;
       this.arcs.strike(a.forehead, b.puppet.foreheads[event.head]!);
       this.sound.play((s) => s.chain(this.panOf(b.forehead.x)));
+    } else if (event.type === 'level') {
+      this.sound.play((s) => s.levelBegins());
+    } else if (event.type === 'cleared') {
+      this.sound.play((s) => s.levelCleared());
     } else if (event.type === 'hush') {
       this.sound.play((s) => s.hush(MASTERS.hush));
     } else if (event.type === 'arrived') {
@@ -464,14 +554,50 @@ export class View {
       this.weapon.misfire();
       this.sound.play((s) => s.misfire());
     } else if (event.type === 'warning') {
+      if (event.kind === 'spit') this.acidic = true;
       const x = this.zombies.get(event.zombieId)?.forehead.x ?? 0;
-      this.sound.play((s) => s.warning(event.kind, this.panOf(x)));
+      this.sound.play((s) => s.warning(event.kind, this.panOf(x), event.slower));
     } else if (event.type === 'pushback') {
       this.sound.play((s) => s.shockwave());
+    } else if (event.type === 'charged') {
+      this.sound.play((s) => s.charge(event.letter / Math.max(1, event.length - 1)));
+    } else if (event.type === 'shielded') {
+      this.attacks.raise(event.areas, this.acidic, this.camera.position.x);
+      this.words.burnUp(this.shieldLabel);
+      this.sound.play((s) => s.shieldUp());
+    } else if (event.type === 'unshielded') {
+      this.attacks.lower();
+      this.sound.play((s) => s.shieldDown());
+    } else if (event.type === 'landed' && event.stopped) {
+      this.attacks.stop(event.x);
+      this.shake.hit(0.16);
+      this.sound.play((s) => s.shieldHit(this.panOf(event.x)));
     } else if (event.type === 'landed') {
       this.attacks.land(event.kind, event.x);
       this.sound.play((s) => s.land(event.kind, this.panOf(event.x)));
       if (event.kind !== 'spit') this.shake.hit(0.7);
+    } else if (event.type === 'gathers') {
+      this.acidic = false;
+      const heads = event.globs.map(({ head }) => this.zombies.get(event.zombieId)?.puppet.foreheads[head]?.x ?? 0);
+      this.sound.play((s) => heads.forEach((x, i) => s.retch(i * 0.06, this.panOf(x), event.slower)));
+    } else if (event.type === 'splashed' && event.stopped) {
+      this.attacks.stop(event.glob.x);
+      this.poison.bounce(event.glob.x);
+      this.shake.hit(0.16);
+      this.sound.play((s) => s.shieldHit(this.panOf(event.glob.x)));
+    } else if (event.type === 'splashed') {
+      this.poison.splash(event.glob.x);
+      this.sound.play((s) => s.splat(this.panOf(event.glob.x)));
+    } else if (event.type === 'rears') {
+      this.shake.hit(0.4);
+      this.sound.play((s) => s.rears(this.panOf(this.zombies.get(event.zombieId)?.forehead.x ?? 0)));
+    } else if (event.type === 'breached') {
+      this.station.smother(true);
+      this.barricade?.smash(event.x, this.camera.position.x);
+      this.shake.hit(1);
+      for (const kind of ['swing', 'lunge'] as const) this.attacks.land(kind, event.x);
+      this.impacts.thump(spot.set(event.x, 0.4, 0), 1.3);
+      this.sound.play((s) => s.breach(this.panOf(event.x)));
     } else if (event.type === 'raised') {
       this.sound.play((s) => s.snarl(this.panOf(this.zombies.get(event.zombieId)?.forehead.x ?? 0)));
     } else if (event.type === 'swipe') {
@@ -489,6 +615,7 @@ export class View {
         visor.state.cracked = Math.max(visor.state.cracked, 0.3 + (0.7 * event.strikes) / STRIKES.max);
         if (claws) visor.slash(from);
         if (event.cause === 'spit') visor.state.acid = 0.6;
+        if (event.cause === 'poison') visor.state.vomit = 0.5;
       }
       if (claws) this.sound.play((s) => s.claw(from * 0.6));
       this.sound.play((s) => s.strike(event.strikes));
@@ -510,7 +637,7 @@ export class View {
       if (this.visor) {
         this.visor.state.cracked = 1.7;
       }
-      this.sound.play((s) => s.mob());
+      if (event.cause !== 'breach') this.sound.play((s) => s.mob());
     }
   }
 
@@ -577,8 +704,8 @@ export class View {
 
   /** `dt` moves the zombies and whatever flies around, `worldDt` the station and you. The first is shorter in slow motion. `since` is the real time since the last frame. */
   render(sim: Simulation, dt: number, worldDt: number, since = worldDt): void {
-    const slower = this.automatic && !this.stepping && worldDt > 0 ? this.guard.check(this.quality, since) : null;
-    if (slower) void this.stepDown(slower);
+    if (worldDt > 0) this.steer(since);
+    this.errands.shift()?.();
     this.worldTime += worldDt;
     this.station.update(worldDt);
     const steady = this.calm ? CAMERA.calm : 1;
@@ -590,7 +717,8 @@ export class View {
     const stomp = this.stomp.update(own) * steady;
     this.knock.update(own);
     const eye = PLAYER.walkwayHeight + PLAYER.eyeHeight;
-    const target = sim.target ? this.placeOf(sim.target) : null;
+    // Nothing to shoot at while you type the word of the shield.
+    const target = sim.target && !sim.target.shield ? this.placeOf(sim.target) : null;
     this.loadAhead(sim);
     const towards: Direction | null = target && {
       yaw: Math.atan2(sim.player.x - target.x, PLAYER.standBack - target.z),
@@ -598,14 +726,17 @@ export class View {
     };
     const { aim } = this;
     if (sim.dead) aim.scoped = false;
+    aim.lowered = this.weapon.lowered;
     const halfHeight = Math.tan(THREE.MathUtils.degToRad(this.fov / 2));
     aim.update({ halfWidth: halfHeight * this.camera.aspect, halfHeight, target: towards, calm: this.calm }, own);
     // In slow motion the view closes in a little.
-    this.zoomTo(halfHeight * aim.zoom(halfHeight) * (1 - 0.09 * this.slowed * steady));
+    const drawnIn = this.drawnIn.update(this.finale && sim.pace < 1 && !sim.dead && !this.calm ? 1 : 0, own) * (1 - aim.scope);
+    const closer = 1 - (1 - this.closeUp(halfHeight)) * drawnIn;
+    this.zoomTo(halfHeight * aim.zoom(halfHeight) * (1 - 0.09 * this.slowed * steady) * closer);
     // Through the scope the view is already on the zombie.
     this.motion.update({ target: aim.scoped ? null : towards, strikes: sim.strikes, velocity: sim.dead ? 0 : sim.player.velocity, calm: this.calm }, worldDt);
     if (this.dying) {
-      this.dying.face = this.closestFace();
+      this.dying.face = this.dying.cause === 'breach' ? this.drown(sim) : this.closestFace();
       for (const moment of this.dying.update(worldDt)) this.dyingMoment(moment, sim);
       const { x, y, z, pitch, yaw, roll } = this.dying.eyes;
       this.camera.position.set(x, y - stomp * 0.01, z);
@@ -622,6 +753,7 @@ export class View {
         this.motion.roll + shake * 0.03 + this.knock.roll * steady,
         'YXZ',
       );
+      if (this.finale && drawnIn > 0.001) this.lookAtEnd(this.finale, drawnIn);
     }
     this.camera.updateMatrixWorld(true);
     this.drawCrosshair(sim.dead);
@@ -632,12 +764,18 @@ export class View {
     this.cold += ((sim.powers.frozen > 0.4 ? 1 : 0) - this.cold) * (1 - Math.exp(-own * (sim.powers.frozen > 0.4 ? 7 : 2.5)));
     this.canister.update(sim.canister, dt, this.pixelsPerMetre * this.renderer.getPixelRatio());
     this.syncZombies(sim, theirs, own);
+    this.shakeBarricade(sim, dt);
     this.runTrain(own);
-    this.weapon.update(
+    if (this.complete) this.weapon.update(
       {
         target,
         aim: this.aimedAt,
         scope: aim.scope,
+        // The rules know which gun you hold a moment before you see it.
+        reload: sim.guns.kind === this.weapon.kind ? sim.guns.reloading : null,
+        loaded: sim.guns.left / sim.guns.holds,
+        aside: drawnIn,
+        closer,
         zoom: Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) / NORMAL_VIEW,
         word: sim.target?.word.text ?? '',
         typed: sim.target?.word.typed ?? 0,
@@ -661,6 +799,9 @@ export class View {
     this.drawAttack(sim, theirs);
     this.arcs.update(own);
     this.impacts.update(dt, this.pixelsPerMetre * this.renderer.getPixelRatio(), 1 - 0.92 * this.station.show.blackout);
+    // Drawing the same thing again and again keeps the graphics card awake. Nobody sees it.
+    for (let i = this.waking.left > 0 ? 2 : 0; i > 0; i--) this.renderer.render(this.scene, this.camera);
+    this.clock.start();
     this.station.renderReflection(this.camera);
     this.renderer.render(this.scene, this.camera);
     if (this.quality !== 'low' && this.weapon.body.visible) {
@@ -668,14 +809,16 @@ export class View {
     }
     this.updateFilm(sim, worldDt, since);
     this.updateVisor(sim, worldDt);
+    this.clock.stop();
   }
 
   /** Music, voices and the station. Call every frame, also while nothing moves. `theme` is what plays outside a run. */
   listen(sim: Simulation, dt: number, state: 'menu' | 'paused' | 'playing' | 'dying'): void {
     const hurt = this.visor?.state.hurt ?? 0;
-    const master = sim.zombies.find((z) => ZOMBIES[z.kind].master);
-    const theme: ThemeName | null = state === 'dying' ? null : state !== 'playing' ? 'menu' : master ? (master.kind as MasterKind) : this.weapon.kind;
-    this.sound.playMusic({ theme, heat: this.heatOf(sim), muffled: state === 'dying' ? 0.8 : state === 'paused' ? 0.3 : Math.min(0.55, hurt * 0.55 + this.slowed * 0.5) }, dt);
+    // The Hive drowns out The Conductor when both are there.
+    const master = sim.zombies.find((z) => z.kind === 'hive') ?? sim.zombies.find((z) => ZOMBIES[z.kind].master);
+    const theme: ThemeName | null = state === 'dying' ? null : state === 'menu' ? 'menu' : master ? (master.kind as MasterKind) : this.weapon.kind;
+    this.sound.playMusic({ theme, heat: state === 'paused' ? 0 : this.heatOf(sim), muffled: state === 'dying' ? 0.8 : state === 'paused' ? 0.5 : Math.min(0.55, hurt * 0.55 + this.slowed * 0.5) }, dt);
     const { show } = this.station;
     this.sound.play((s) => s.ambience.update({ lamp: show.levels.flicker, muffled: state === 'dying' ? 0.8 : state === 'paused' ? 0.35 : hurt * 0.6 }, dt));
     if (state === 'paused' || state === 'dying') return;
@@ -739,6 +882,14 @@ export class View {
       this.sound.play((s) => s.heartbeat(1));
     } else if (moment === 'gasp') {
       this.sound.play((s) => s.gasp(1 - smooth(1, DEATH.black, this.dying!.time)));
+    } else if (moment === 'vomit') {
+      this.shake.hit(0.25);
+      if (this.visor) this.visor.state.hurt = 0.6;
+      this.sound.play((s) => s.vomit(BREACH.heaves));
+    } else if (moment === 'choke') {
+      this.sound.play((s) => s.choke());
+    } else if (moment === 'drowned') {
+      this.sound.play((s) => s.drowned());
     } else if (moment === 'lastGasp') {
       this.sound.play((s) => s.lastGasp());
     } else if (moment === 'torch') {
@@ -760,7 +911,13 @@ export class View {
     state.blood = towards(state.blood, dying ? 0.72 + 0.28 * smooth(0.5, 3.8, dying.time) : sim.strikes === 0 ? 0 : 0.24 + (0.42 * sim.strikes) / STRIKES.max, 7);
     // It runs off in time for you to see them come.
     state.acid = dying?.cause === 'spit' ? towards(state.acid, dying.time < 0.5 ? 0.62 : 0.16, 1.6) : Math.max(0, state.acid - dt * 0.42);
+    if (dying?.cause === 'breach') {
+      // Every gush covers more of the glass, and hardly anything runs off.
+      const covered = smooth(BREACH.vomits + 0.1, BREACH.drowns, dying.time);
+      state.vomit = towards(state.vomit, covered > 0 ? 0.12 + 0.88 * covered : 0, heave(dying.time) > 0.3 ? 7 : 0.4);
+    } else state.vomit = Math.max(0, state.vomit - dt * 0.17);
     state.wet = Math.max(0, state.wet - dt * 0.35);
+    state.spray = Math.max(0, state.spray - dt * 0.13);
     state.cold = this.cold < 0.01 ? 0 : this.cold;
     state.dark = dying?.dark ?? 0;
     state.scope = this.throughLens;
@@ -773,6 +930,40 @@ export class View {
     visor.render(this.renderer, dt);
   }
 
+  /** The Hive takes hold of the barricade and shakes it. */
+  private shakeBarricade(sim: Simulation, dt: number): void {
+    const { barricade } = this;
+    if (!barricade) return;
+    const z = sim.zombies.find(({ doing }) => doing.name === 'breaching');
+    const force = z?.doing.name === 'breaching' ? smooth(0.35, 0.9, z.doing.time) : 0;
+    barricade.rattle(z?.x ?? 0, force, this.worldTime);
+    if (force > 0 && dt > 0) this.shake.hit(0.012 * force);
+    barricade.update(dt);
+  }
+
+  /** The Hive lies on top of you and vomits. Returns the face that is closest to yours. */
+  private drown(sim: Simulation): THREE.Vector3 | null {
+    const z = sim.zombies.find(({ doing }) => doing.name === 'drowning');
+    const view = z && this.zombies.get(z.id);
+    if (!view || !this.dying) return null;
+    const { puppet } = view;
+    const eye = this.camera.position;
+    const force = heave(this.dying.time);
+    let best: THREE.Vector3 | null = null;
+    for (const { head } of z.words) {
+      const forehead = puppet.foreheads[head]!;
+      if (!best || forehead.distanceTo(eye) < best.distanceTo(eye)) best = forehead;
+      if (force <= 0) continue;
+      puppet.mouth(head, mouth, out);
+      const far = mouth.distanceTo(eye);
+      // Those that look the other way have nothing to aim at.
+      spot.subVectors(eye, mouth).divideScalar(far);
+      if (far > 2.6 || spot.dot(out) < 0.1) continue;
+      this.poison.pour(mouth, out.lerp(spot, 0.75).normalize(), force);
+    }
+    return best;
+  }
+
   /** The face of the zombie that is closest to yours while you lie there. */
   private closestFace(): THREE.Vector3 | null {
     let best: THREE.Vector3 | null = null;
@@ -782,6 +973,26 @@ export class View {
       if (far < least) [best, least] = [forehead, far];
     }
     return best;
+  }
+
+  /** How far the view closes in on a dying master, so that all of it can be seen well: a share of the usual height of the view. */
+  private closeUp(halfHeight: number): number {
+    if (!this.finale) return 1;
+    const { view, kind } = this.finale;
+    const far = view.puppet.group.position.distanceTo(this.camera.position);
+    const [high, least] = kind === 'hive' ? [2.2, 0.46] : [2.7, 0.7];
+    return Math.min(0.9, Math.max(least, high / (far * halfHeight)));
+  }
+
+  /** Turns your eyes to a dying master, by this share, and lifts them a little to see over the barricade. */
+  private lookAtEnd({ view, kind }: { readonly view: ZombieView; readonly kind: ZombieKind }, share: number): void {
+    const { position, rotation } = this.camera;
+    position.y += 0.2 * share;
+    const { x, y, z } = view.puppet.group.position;
+    const by = 0.85 * share;
+    const high = y + (kind === 'hive' ? 0.75 : 1.5);
+    rotation.y += (Math.atan2(position.x - x, position.z - z) - rotation.y) * by;
+    rotation.x += (Math.atan2(high - position.y, Math.hypot(position.x - x, position.z - z)) - rotation.x) * by;
   }
 
   /** Your own blood, thrown up in front of your eyes. */
@@ -845,7 +1056,7 @@ export class View {
   /** Loads the zombies that will soon be needed, one kind at a time. */
   private loadAhead(sim: Simulation): void {
     if (this.busyLoading) return;
-    const next = (Object.keys(ZOMBIES) as ZombieKind[]).find((kind) => !this.models[kind] && ZOMBIES[kind].tier <= sim.tier + TIERS_AHEAD);
+    const next = (Object.keys(ZOMBIES) as ZombieKind[]).find((kind) => !this.models[kind] && ZOMBIES[kind].level <= sim.level + LEVELS_AHEAD);
     if (!next) return;
     this.busyLoading = true;
     this.prepare(next).catch((error: unknown) => console.error(error)).finally(() => (this.busyLoading = false));
@@ -871,7 +1082,7 @@ export class View {
     const at = puppet.foreheads[head]!;
     const happens = () => {
       view.flare(head);
-      if (kind === 'hive') puppet.loseHead(head);
+      if (kind === 'hive') this.breakOff(view, head);
       if (kind === 'armoured') {
         // Knocked off backwards, and to the side it was hit on.
         const side = (view.side || Math.random() - 0.5) * 1.1;
@@ -885,6 +1096,33 @@ export class View {
     else happens();
   }
 
+  /** A body of The Hive is shot off the others: only its head, or all of it down to the waist. */
+  private breakOff(view: ZombieView, head: number): void {
+    const { puppet } = view;
+    const end = head === 0 ? '' : `_${head + 1}`;
+    if (this.gore === 'reduced') {
+      puppet.loseHead(head);
+      return;
+    }
+    const whole = Math.random() < WHOLE;
+    puppet.joint(`${whole ? 'chest' : 'neck'}${end}`, spot);
+    const { position } = puppet.group;
+    // Away from the others, and away from you, who shot it.
+    out.subVectors(spot, position).setY(0).normalize().multiplyScalar(whole ? 1.5 : 1.8);
+    out.x += Math.sign(spot.x - position.x || Math.random() - 0.5) * (0.5 + Math.random() * 0.8);
+    out.setZ(Math.min(out.z, 0.6) - 0.5).setY(whole ? 2.3 + Math.random() * 0.7 : 3 + Math.random());
+    const from = spot.clone();
+    const way = out.clone();
+    puppet.loseHead(head, whole);
+    view.lose(whole ? [`body_${head + 1}`, `head_${head + 1}`] : `head_${head + 1}`, way, this.bodyEvents.pieceLands);
+    this.impacts.rip(from, way);
+    if (whole) this.impacts.rip(from, spot.copy(way).multiplyScalar(0.4).setY(2.2).clone());
+    this.lumps.throw(from, way.multiplyScalar(0.7), whole ? 9 : 4, 1.7);
+    this.shake.hit(0.12 * this.nearness(from));
+    this.sound.play((s) => s.tear(this.panOf(from.x)));
+    this.stumps.push(stumpOf(view, end, whole));
+  }
+
   /** The Brute loses an arm with its first word, and with the second its leg gives way. */
   private breakDown(view: ZombieView, left: number): void {
     const { puppet } = view;
@@ -896,7 +1134,7 @@ export class View {
       if (!view.lose('arm_l', out, this.bodyEvents.pieceLands)) return;
       this.impacts.rip(from, out);
       this.sound.play((s) => s.tear(this.panOf(from.x)));
-      this.stumps.push({ view, left: STUMP, next: 0 });
+      this.stumps.push({ view, at: 'arm_l', from: 'spine_5', left: STUMP, next: 0, hard: 1 });
       return;
     }
     this.later.push({
@@ -944,12 +1182,14 @@ export class View {
     }
     for (const z of sim.zombies) {
       const view = this.zombies.get(z.id) ?? this.welcome(z);
-      view?.update(z, sim.attack, danger.set(sim.attack?.x ?? 0, 1.7, 0.7), dt, this.station, this.camera.position, this.cold, (at) => this.impacts.smoulder(at), this.pile);
+      view?.update(z, sim, danger.set(sim.attack?.x ?? 0, 1.7, 0.7), dt, this.station, this.camera.position, this.cold, (at) => this.impacts.smoulder(at), this.pile);
       if (view && view.loose.length > 0) view.moveLoose(dt, this.bodies.ballsNear(view.loose[0]!.middle), eye);
     }
     this.bleedStumps(dt);
     this.bodies.update(dt, new Set(sim.bodies.map((b) => b.id)), this.station, this.camera.position, this.bodyEvents);
     this.pools.update(dt);
+    this.lumps.update(dt);
+    this.spread(dt);
     this.placeWords(sim);
   }
 
@@ -1002,7 +1242,8 @@ export class View {
     // First the word flares up, then the blood hides it.
     this.later.push({ wait: 0.07, bloater: null, happens: () => this.impacts.kill(puppet.foreheads[head] ?? view.forehead, this.camera.position) });
     this.sound.play((s) => s.dies(model.name, this.panOf(view.forehead.x)));
-    if (ZOMBIES[model.name].master) this.sound.play((s) => s.slow(SLOW.master.lasts));
+    if (ZOMBIES[model.name].master) this.sound.play((s) => s.slow((model.name === 'hive' ? SLOW.hive : SLOW.master).lasts));
+    if (ZOMBIES[model.name].master) this.finale = { view, kind: model.name };
     this.bodies.add(view, { forward, blown, side: view.side, speed: puppet.pace }, this.gore);
   }
 
@@ -1020,10 +1261,11 @@ export class View {
       stump.next -= dt;
       if (stump.next > 0) continue;
       stump.next = 0.045;
-      const strong = (0.35 + 0.65 * Math.max(0, Math.sin(stump.left * 15))) * (stump.left / STUMP);
+      const strong = (0.35 + 0.65 * Math.max(0, Math.sin(stump.left * 15))) * (stump.left / STUMP) * stump.hard;
       const { puppet } = stump.view;
-      puppet.joint('arm_l', spot);
-      out.subVectors(spot, puppet.joint('spine_5', mouth)).setY(0).normalize().multiplyScalar(1.4 * strong).setY(0.5 * strong);
+      puppet.joint(stump.at, spot);
+      const neck = stump.at.startsWith('neck');
+      out.subVectors(spot, puppet.joint(stump.from, mouth)).setY(0).normalize().multiplyScalar((neck ? 0.7 : 1.4) * strong).setY((neck ? 2.1 : 0.5) * strong);
       this.impacts.bleed(spot, out, Math.ceil(5 * strong), 0.45);
     }
   }
@@ -1090,9 +1332,13 @@ export class View {
         this.shake.hit(0.6);
         this.impacts.splash(spot.copy(at).setY(0.4));
         this.sound.play((s) => s.taken(pan));
-      } else if (beat === 'tears') {
-        this.impacts.rip(at, spot.copy(at).sub(view.puppet.group.position).setY(0).normalize().multiplyScalar(2).setY(2.4));
-        this.sound.play((s) => s.tear(pan));
+      } else if (beat === 'swells') {
+        // Every wound it already has opens again, much worse than before.
+        this.stumps = this.stumps.filter((s) => s.view !== view);
+        ENDS.forEach((end, i) => this.stumps.push({ ...stumpOf(view, end, !view.has(`body_${i + 1}`)), next: i * 0.004, hard: 2.3 }));
+        this.sound.play((s) => s.swells(ERUPTS / SLOW.hive.slowest, pan));
+      } else if (beat === 'erupts') {
+        this.erupt(view, at, pan);
       } else if (beat === 'caves') {
         this.sound.play((s) => s.cave(pan));
       } else if (beat === 'wave') {
@@ -1103,6 +1349,40 @@ export class View {
       } else this.sound.play((s) => s.ash(pan));
     },
   };
+
+  /** The Hive bursts. */
+  private erupt(view: ZombieView, at: THREE.Vector3, pan: number): void {
+    const near = this.nearness(at);
+    this.stumps = this.stumps.filter((s) => s.view !== view);
+    this.impacts.erupt(at, this.camera.position);
+    this.lumps.throw(at, spot.set(0, 3.4, 0), 56, 4.4);
+    shared.uSplash.value.set(at.x, at.y, at.z, 0.3);
+    this.rain = { left: RAINS, next: 0 };
+    this.pools.add(at.x, at.z, 1.75);
+    for (let i = 0; i < 4; i++) {
+      const angle = ((i + Math.random()) / 4) * Math.PI * 2;
+      const far = 1.3 + Math.random() * 1.3;
+      this.pools.add(at.x + Math.cos(angle) * far, at.z + Math.sin(angle) * far, 0.35 + Math.random() * 0.35, 0.1);
+    }
+    this.shake.hit(0.35 + 0.6 * near);
+    this.stomp.hit(1.8 * near);
+    if (this.visor) this.visor.state.spray = Math.max(this.visor.state.spray, 0.86 * smooth(15, 3, at.distanceTo(this.camera.position)));
+    this.sound.play((s) => s.erupts(pan));
+  }
+
+  /** The blood that The Hive leaves behind reaches the walls, and drips from the ceiling. */
+  private spread(dt: number): void {
+    const { value: splash } = shared.uSplash;
+    if (splash.w > 0) splash.w = Math.min(9, splash.w + dt * 8);
+    const { rain } = this;
+    if (rain.left <= 0) return;
+    rain.left -= dt;
+    for (rain.next -= dt; rain.next < 0; rain.next += 0.012 + 0.03 * (1 - rain.left / RAINS)) {
+      const angle = Math.random() * Math.PI * 2;
+      const far = 2.6 * Math.sqrt(Math.random());
+      this.impacts.bleed(spot.set(splash.x + Math.cos(angle) * far, CEILING, splash.z + Math.sin(angle) * far), out.set(0, -0.4, 0), 1, 0.12);
+    }
+  }
 
   /** Puts each word on its zombie's forehead, and one under the canister. */
   private placeWords(sim: Simulation): void {
@@ -1128,7 +1408,7 @@ export class View {
         const locked = word !== undefined && word === sim.locked;
         // One mark for each word that is still to come.
         const note = '\u25c6'.repeat(z.coming.length);
-        place(this.headOf(z, head), { label, word: word?.text ?? '', typed: word?.typed ?? 0, note, locked, hidden: !word || (!locked && !seen), distance, forehead, tilt: view.puppet.tilts[head]! - turn });
+        place(this.headOf(z, head), { label, word: word?.text ?? '', typed: word?.typed ?? 0, note, locked, hidden: !word || (!locked && !(seen && sim.canRead(z, word))), distance, forehead, tilt: view.puppet.tilts[head]! - turn });
       });
     }
     const { canister } = sim;
@@ -1141,6 +1421,14 @@ export class View {
       at.y -= 0.34;
       place(at, { label, word: word.text, typed: word.typed, note: POWER_NAMES[kind], hangs: true, locked: word === sim.locked, hidden: !sim.powers.canBeShot || sim.blackout > 0, distance: distance + PLAYER.standBack, forehead: 0, tilt: -turn });
     }
+    this.shieldLabel.hidden = !sim.shield || sim.shield.up;
+    if (sim.shield && !sim.shield.up) {
+      const { word } = sim.shield;
+      const point = this.attacks.wordAt.clone().project(this.camera);
+      // The visor shows it, so you can also read it through the scope.
+      const [x, y] = scoped ? [0.5, 0.16] : [(point.x + 1) / 2, (1 - point.y) / 2];
+      words.push({ label: this.shieldLabel, word: word.text, typed: word.typed, note: 'SHIELD', locked: word === sim.locked, hidden: sim.dead, distance: 0.4, x: x * this.width, y: y * this.height, forehead: 0, tilt: 0 });
+    }
     this.words.dark = this.station.show.blackout > 0.3;
     this.words.update(words, this.width, this.height);
   }
@@ -1150,7 +1438,8 @@ export class View {
     const attacker = attack && this.zombies.get(attack.zombieId);
     // The mouth is a hand's width below the forehead.
     if (attacker) mouth.copy(attacker.forehead).y -= 0.14;
-    this.attacks.update(attack, sim.player.x, attacker ? mouth : null, dt, this.pixelsPerMetre * this.renderer.getPixelRatio());
+    this.attacks.update(sim, sim.player.x, attacker ? mouth : null, dt, this.pixelsPerMetre * this.renderer.getPixelRatio());
+    this.poison.update(sim.globs, (glob, at) => this.zombies.get(glob.zombieId)?.puppet.lump(glob.head, at) != null, sim.shield?.up === true, dt, this.pixelsPerMetre * this.renderer.getPixelRatio(), 1 - 0.92 * this.station.show.blackout);
   }
 
   private remove(id: number): void {
@@ -1173,19 +1462,37 @@ export class View {
 const AUDIBLE = 4;
 /** Share of the loading bar that stands for files. The rest is for preparing the graphics card. */
 const FILES = 0.6;
+/** Seconds that the graphics card is kept busy, to find out how fast it really is. */
+const WAKES = 0.7;
 /** Longest wait for a Bloater to burst, in seconds. */
 const BURSTS = 1.2;
 /** Seconds that a torn off arm keeps bleeding. */
 const STUMP = 2.6;
+/** Where something has come off: the joint it bleeds from, the joint it points away from, and how hard it bleeds. */
+interface Stump {
+  readonly view: ZombieView;
+  readonly at: string;
+  readonly from: string;
+  left: number;
+  next: number;
+  readonly hard: number;
+}
+/** What is left of one of The Hive's bodies. `whole` when all of it is gone, and not just its head. */
+const stumpOf = (view: ZombieView, end: string, whole: boolean): Stump => ({ view, at: `${whole ? 'chest' : 'neck'}${end}`, from: whole ? 'hips' : `chest${end}`, left: STUMP, next: 0, hard: 1 });
+/** Seconds that blood drips from the ceiling, and how high that is. */
+const RAINS = 2.6;
+const CEILING = 4.3;
+/** How often a body of The Hive comes off down to the waist, and not just its head. */
+const WHOLE = 0.5;
 /** When the Brute's knee hits the floor. */
 const KNEE = 0.34;
 /** Seconds until the station's fuses blow: see LightShow. */
 const SURGES = 1.5;
 const NOTHING: readonly Ball[] = [];
 /** How hard each kind's footsteps shake the ground. */
-const HEAVY: Partial<Record<ZombieKind, number>> = { brute: 1, conductor: 0.8, armoured: 0.12, bloater: 0.15 };
+const HEAVY: Partial<Record<ZombieKind, number>> = { brute: 1, conductor: 0.8, armoured: 0.12, bloater: 0.15, hive: 0.1 };
 /** How far the blood of each kind spreads, in metres, if it differs from the others. */
-const POOL: Partial<Record<ZombieKind, number>> = { bloater: 0.75, brute: 0.7, hive: 0.95, conductor: 0.55, crawler: 0.34 };
+const POOL: Partial<Record<ZombieKind, number>> = { bloater: 0.75, brute: 0.7, hive: 1.1, conductor: 0.55, crawler: 0.34 };
 const NORMAL_VIEW = Math.tan(THREE.MathUtils.degToRad(35));
 const danger = new THREE.Vector3();
 const mouth = new THREE.Vector3();

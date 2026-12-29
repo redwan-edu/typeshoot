@@ -100,16 +100,16 @@ describe('several kills in a row', () => {
 });
 
 describe('the end of a master', () => {
-  it.each(['conductor', 'hive'] as const)('of %s takes three slow seconds in which nothing can hurt you', (kind) => {
+  it.each([['conductor', SLOW.master], ['hive', SLOW.hive]] as const)('of %s takes slow seconds in which nothing can hurt you', (kind, slow) => {
     const sim = withZombies({ kind, word: 'end', distance: 8 }, { kind: 'runner', word: 'claw', distance: 1.2 }, { word: 'hand', distance: 1.2, x: 0.8 });
     sim.zombies[0]!.words.length = 1;
     sim.zombies[0]!.coming = [];
     type(sim, 'end');
     expect(sim.zombies).toHaveLength(2);
-    expect(sim.pace).toBeCloseTo(SLOW.master.slowest);
-    run(sim, 2.6);
-    expect(sim.pace).toBeCloseTo(SLOW.master.slowest);
-    run(sim, SLOW.master.safe - 2.7);
+    expect(sim.pace).toBeCloseTo(slow.slowest);
+    run(sim, slow.lasts - 0.4);
+    expect(sim.pace).toBeCloseTo(slow.slowest);
+    run(sim, slow.safe - slow.lasts + 0.3);
     expect(sim.strikes).toBe(0);
     // And after that they do again.
     run(sim, 8);

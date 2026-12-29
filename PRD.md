@@ -1,6 +1,6 @@
 # TypeShoot: Product Requirements Document
 
-**Status:** Draft 7. Phases 1 to 9 approved, with phase 9 running on this computer only. Phase 10 is built and ready for your approval. Nothing is online yet
+**Status:** Draft 10. Phases 1 to 9 approved, with phase 9 running on this computer only. Phase 10 is built, with your four fixes and your seven optimization points of 29 December (graphics level, loading, score, typing report, start page, settings, shield). New since then, at your request: **levels** (7.1), **magazines with a hologram** in the bottom right corner (3.5), and **a new reload for each gun** (3.4). Ready for your approval. Nothing is online yet
 **Platform:** Desktop web browser, physical keyboard required
 **Mode:** Single player
 
@@ -31,16 +31,18 @@ You can only slide left and right. The more you kill, the longer and harder the 
 3. Each correct letter fires a shot and takes that letter away.
 4. The final letter kills it. Pick the next target.
 5. Slide to dodge attacks and see around pillars.
-6. Kills raise the difficulty. Master zombies break up the action.
-7. The fifth hit kills you. See your results, then press **Enter** to restart.
+6. When the magazine is empty, the gun is reloaded by itself. You go on typing meanwhile.
+7. Everyone in the level dead: **level cleared**, a short breath, and the next one brings more zombies and harder words. Master zombies come from level 3 on.
+8. The fifth hit kills you. See your results, then press **Enter** to restart.
 
-A typical run should last 3 to 8 minutes.
+A typical run should last 3 to 12 minutes.
 
 ## A3. Controls
 
 | Input | Action |
 |---|---|
 | A to Z | Fire at the zombie whose word matches |
+| A to Z, the yellow word at the top | Raise the shield, while poison is coming |
 | Left / Right arrow | Slide left / right |
 | Mouse | Point the gun anywhere on the screen |
 | Right mouse button, or Ctrl + Alt | Raise the scope or sights: press once to switch it on or off, or hold it as long as you need it |
@@ -50,6 +52,7 @@ A typical run should last 3 to 8 minutes.
 | Esc | Pause |
 | Enter | Restart after death |
 | Arrow keys, Enter, Esc | Go through every menu without the mouse |
+| Mouse wheel, in a menu | Move the selection |
 
 A and D don't move the player because those letters are needed for typing. The mouse moves the gun, and the view turns along a little. Your typing still decides who is hit: while you type a word, the gun turns to that zombie, so you never need the mouse to survive.
 
@@ -57,8 +60,12 @@ A and D don't move the player because those letters are needed for typing. The m
 
 - **Health:** you have five. Every blow of a hand and every attack that hits you costs one. The fifth is death.
 - **Typos:** reset your combo. They never cost health.
-- **At the barricade:** zombies stay where they are and strike again and again until you shoot them. One hand comes down at a time, and after a hit nothing can hurt you for 1.5 seconds.
-- **Fairness:** a zombie is dead the instant its last letter is typed, whatever its animation is doing.
+- **At the barricade:** zombies stay where they are and strike again and again until you shoot them. One hand comes down at a time, whoever has waited longest is next, and after a hit nothing can hurt you for 1.5 seconds.
+- **The Hive is the exception:** once it is through the barricade it kills you, whatever health you have left.
+- **The shield [Added]:** when poison is about to come, a short word appears at the top of the yellow mark. Type it in time and the mark turns into a blue wall that stops the poison. See 5.4.
+- **Levels:** each has a fixed number of zombies. Your health is not filled up between them, your magazine is.
+- **Magazines:** every correct letter is one round. When the last one is fired the gun is reloaded without a key. Letters you type meanwhile are not lost: their shots go off as soon as the new magazine is in.
+- **Fairness:** a zombie is dead the instant the shot of its last letter goes off, whatever its animation is doing. Only during a reload does that shot have to wait.
 
 ## A5. Not in version 1
 
@@ -195,6 +202,8 @@ Still scenery uses pre-calculated lighting for speed. Moving things cast real sh
 | Medium | Main lights | Puddles | Full |
 | High | All key lights | Detailed | Full, with visible light beams |
 
+**Automatic** picks the level and keeps adjusting it: see 10.4.
+
 ### Done when
 
 - [ ] A still screenshot looks convincingly real at first glance
@@ -216,15 +225,15 @@ Still scenery uses pre-calculated lighting for speed. Moving things cast real sh
 
 ### 3.2 The three guns
 
-You carry three guns and can change between them at any moment, even in the middle of a word. The change takes about half a second, but typing never waits for it.
+You carry three guns and can change between them at any moment, even in the middle of a word. The change takes about half a second, but typing never waits for it. A full gun in your hands is often faster than a reload.
 
-| Weapon | How it feels | Aiming (right mouse button) |
-|---|---|---|
-| **Sniper rifle** | One heavy violet slug that leaves a trail of vapour, a whip crack with a long echo, the hardest kick | A real scope: you look through its lens, and the picture goes dark at one side when a shot knocks it from your eye |
-| **Laser rifle** | Three short red bolts, one after the other, rough and electric. Worn steel, wood and copper, held at the shoulder like the sniper rifle | Aim along the top |
-| **Pistol** | Real bullets: a hard bang, a yellow flash, and brass cartridges that jump out to the right | Aim over the sights |
+| Weapon | Rounds | Reload | How it feels | Aiming (right mouse button) |
+|---|---|---|---|---|
+| **Sniper rifle** | 20 | 2.9 s | One heavy violet slug that leaves a trail of vapour, a whip crack with a long echo, the hardest kick | A real scope: you look through its lens, and the picture goes dark at one side when a shot knocks it from your eye |
+| **Laser rifle** | 30 | 2.7 s | Three short red bolts, one after the other, rough and electric. Worn steel, wood and copper, held at the shoulder like the sniper rifle | Aim along the top |
+| **Pistol** | 12 | 1.3 s | Real bullets: a hard bang, a yellow flash, and brass cartridges that jump out to the right | Aim over the sights |
 
-- **Same strength:** a finished word costs a zombie one word, whatever you hold. The guns differ only in feel.
+- **Same strength:** a finished word costs a zombie one word, whatever you hold. The guns differ in feel, in how much they hold, and in how long a reload takes.
 - **No beams:** every letter sends its own shot, which flies, hits and is gone.
 - **Its own music:** each gun has its own theme. See 3.7.
 - **Small screen on the rifle:** shows the letters left in the current word **[Added]**.
@@ -248,13 +257,23 @@ You carry three guns and can change between them at any moment, even in the midd
 | Follow the mouse | Always |
 | Raise the scope | Right mouse button or Ctrl + Alt, takes 0.22 seconds |
 | Recoil | Every correct letter: gun, both arms, view and crosshair kick up. Fast typing makes them climb, the last letter kicks hardest |
-| Reload | After a finished word, once 14 to 22 letters are fired. The right hand tilts the gun, the left one drops the empty power cell (the pistol: its magazine), takes a new one from the belt and pushes it in. If you go on typing it is done in a hurry |
+| Reload | By itself when the magazine is empty, and in the pause between two levels. Each gun has its own: see below |
 | Change weapons | One goes down, the other comes up. The left hand takes hold of a gun on the way |
 | Misfire spark | Every wrong letter |
 | Vent and cool | After finishing a word |
 | Raise and drop | Start of run and death |
 
-Firing never waits for an animation. At 100 WPM you type more than 8 letters a second, so each shot restarts the recoil smoothly.
+**The three reloads.** Both hands work, every finger moves, and the gun never stands still meanwhile. The old magazine falls to the floor, and each step has its own sound.
+
+| Gun | Step by step |
+|---|---|
+| **Sniper rifle** | It drops from your eye and leans over, so you see where the magazine sits. The left hand presses the catch and pulls the empty box out, lets it fall, and takes a full one from the belt. It goes in and is pushed home with a heavy click. Then the hand turns the bolt up, pulls it back, pushes it forward, and an empty case flies out. The scope comes back up by itself if you were looking through it |
+| **Laser rifle** | A finger presses the red switch on the side. The empty cell shoots out, the lid over the glowing vents springs open, and steam escapes. A fresh, glowing cell is pushed in from the side: the light at the rear goes from red to yellow to green. A tap on the yellow button makes the lenses glide out and back, the lid falls shut, and the bar of light fills up |
+| **Pistol** | It tilts to the side and the thumb presses the release: the empty magazine drops out on its own. The left hand pushes a new one straight up into the grip, and the pistol snaps back to the target. The slide never locks back, so there is nothing to pull |
+
+Looking through the scope doesn't stop you from reloading: the gun leaves your eye and returns.
+
+At 100 WPM you type more than 8 letters a second, so each shot restarts the recoil smoothly.
 
 ### 3.5 On-screen display
 
@@ -262,11 +281,13 @@ Worn steel plates and old stencil paint, like equipment somebody saved from the 
 
 | Position | Shows |
 |---|---|
-| Top left | Health: 5 marks and the number left. Orange at two, red and beating at the last one. Below it your kills, and the threat level with a bar to the next one |
+| Top left | Health: 5 marks and the number left. Orange at two, red and beating at the last one. Below it your kills, and the level: how many of its zombies are dead, and how many levels you have cleared |
 | Top right | You: nickname, player number and score. Below it the combo, and your last 5 kills: weapon, zombie, points |
-| Middle right | The three guns as small icons, always in view. The one in your hands sticks out with an orange edge. The mouse wheel, Tab or Alt changes it, and the names show for a moment |
+| Middle right | The three guns as small icons, always in view. The one in your hands sticks out with an orange edge. The mouse wheel, Tab or Alt changes it, and the names show for a moment, with the rounds left in each |
 | Bottom left | Radar: who is coming, from which side and how close. Red is near, a diamond is a master, a ring is about to attack, blue brackets mark your target. No signal while the lights are out |
 | Bottom middle | Ruler: how far you have moved to the left or right, in metres. The red part is where the next attack comes down |
+| Bottom right | **A hologram of your magazine.** It sways slowly over a small projector, and you see every round in it: two rows of cartridges, or the discs of light in the energy cell. Next to it the number left. It turns yellow when a third is left, and red near the end. During a reload the old magazine sinks away, a new one rises, and it counts up to full |
+| Upper middle, for a moment | A new level, with who is new in it, and **Level cleared** |
 | Under the crosshair | Current word: typed letters dim, next letter bright |
 | Above the ruler | A power-up, while it works |
 
@@ -283,15 +304,15 @@ Worn steel plates and old stencil paint, like equipment somebody saved from the 
 
 ### 3.7 Music [Added]
 
-Every gun has its own theme. When you change weapons, one fades out while the other comes in. More instruments join as the zombies get closer, and it falls silent when you die. The masters and the menus have themes of their own: see 10.3.
+One dark, slow score plays from the first second to the last: basses under everything, cellos, bowed glass, gongs far away. Every gun adds its own layer on top. When you change weapons only that layer changes, without losing the beat. More layers join as the zombies get closer, and everything falls silent when you die. The masters and the menus have pieces of their own: see 10.3.
 
-| Weapon | Theme |
+| Weapon | Its layer |
 |---|---|
-| Sniper rifle | Slow and tense: a deep drone, a heartbeat, a ticking clock |
-| Laser rifle | Electronic: pulsing bass and bright, restless notes |
-| Pistol | Fast and rough: drums, bass and hard guitars |
+| Sniper rifle | Hold your breath: a heartbeat, a ticking clock, and a few lonely notes |
+| Laser rifle | A machine: cellos that saw without a rest, thrown back and forth by the walls |
+| Pistol | Run: big drums at twice the speed, and basses that push |
 
-The game plays the music itself, note by note. Nothing was downloaded. It has its own volume in the settings.
+It has its own volume in the settings.
 
 ### 3.8 Choices made while building [Added]
 
@@ -314,7 +335,7 @@ The game plays the music itself, note by note. Nothing was downloaded. It has it
 
 ### 4.1 The 8 zombies
 
-| # | Type | Look | Words | Special behaviour | From tier |
+| # | Type | Look | Words | Special behaviour | From level |
 |---|---|---|---|---|---|
 | 1 | **Walker** | Rotting commuter, torn suit, hanging jaw | 1 | None, the basic enemy | 1 |
 | 2 | **Runner** | Thin, ripped sportswear, exposed ribs | 1 short | Very fast | 2 |
@@ -335,9 +356,11 @@ The game plays the music itself, note by note. Nothing was downloaded. It has it
 
 **Master 2: The Hive**
 
-- **Look:** six bodies fused into one crawling mass, with arms used as legs and several faces.
-- **Words:** 6 heads, each with its own word, typed in any order.
-- **Fight:** crawls steadily towards you. Each destroyed head knocks it back 2 metres, and the remaining ones scream louder.
+- **Look:** ten bodies grown together in a ring. Six walk on their hands, four rise from the top.
+- **Words:** 10 heads, each with its own word. The ones turned towards you can be typed, in any order, and there are always at least three.
+- **Movement:** the whole ring turns slowly while it rolls towards you, hand over hand.
+- **Fight:** it throws lumps of poison all the way, one from far away and up to four at once when it is close. At the barricade it rears up, breaks through and drowns you in poison.
+- **Losing bodies:** every letter is a bullet in the body you are typing. The last one tears off its head or its whole upper half, and that body throws no more.
 
 ### 4.3 Variety
 
@@ -394,7 +417,7 @@ Each model's link, artist, licence and download date go in `CREDITS.md` before i
 
 These steps are scripted where possible, so they can be repeated. Original downloads are kept untouched in `assets-source/`, separate from the game files.
 
-**The masters** are built by combining and altering several models: a scaled and re-dressed body for The Conductor, and six merged bodies for The Hive.
+**The masters** are built by combining and altering several models: a scaled and re-dressed body for The Conductor, and ten merged bodies for The Hive.
 
 **Order of work**
 
@@ -445,7 +468,7 @@ A test page to rotate each zombie, switch variations, and view it in station lig
 | Screamer | 1.2 | 25 s | Jerky steps, twitching head |
 | Brute | 1.0 | 30 s | Slow stomps that shake the camera |
 | The Conductor | 0.8 | Stops at 8 m | Drags its lamp |
-| The Hive | 0.5 | 40 s from 20 m | Many limbs moving at once |
+| The Hive | 0.5 | 40 s from 20 m | The whole ring turns as it rolls, on twelve hands |
 
 ### 5.3 What makes it look real
 
@@ -460,14 +483,26 @@ A test page to rotate each zombie, switch variations, and view it in station lig
 
 | Attack | Used by | Warning | How to avoid it |
 |---|---|---|---|
-| Acid spit | Spitter | Throat glows for 1.5 s | Slide out of the marked area |
+| Acid spit | Spitter | Throat glows for 1.9 s | Raise the shield, or slide out of the marked area |
 | Lunge | Brute | Crouches and roars for 1.5 s | Slide out of the marked area |
 | Lamp swing | The Conductor | Raises lamp for 1.5 s | Slide to the safe side |
+| Poison, 1 to 4 lumps | The Hive | Arms go up and yellow marks appear, 1.6 s before the first lump flies | Raise the shield, or slide to where no lump comes down. Four cover the whole walkway |
+| Breaking through | The Hive at the barricade | Rears up for 2.4 s | Only by killing it. Each head it loses holds it up for 0.9 s more |
 | Strike with the hand | Any zombie at the barricade | Raises its hand for 0.55 s | Shoot it, or slide out of its reach |
 
 - Attacks aim at where you stood when the warning began.
 - The danger area for spit and lunges is about 1.2 metres wide, so a slide of under half a second is enough.
 - Only one dodgeable attack happens at a time.
+
+**The shield [Added]**
+
+1. With the yellow mark, a word of at most four letters appears at its top. No other word on the screen begins with the same letter.
+2. You can type it in the middle of another word. Afterwards you are back at the letter where you stopped.
+3. **The time follows your own speed.** Someone who types fast has about 2.3 seconds. For slower typists the poison takes longer to gather, worked out from their last 40 letters: enough to make it, but only without dawdling. At most the warning lasts 1.9 times as long.
+4. The last letter turns the mark into a blue wall. The poison bursts on it, splashes, and runs down like water. Then the wall is gone.
+5. It covers the marked area, and only against poison: not against hands, the lunge or the lamp.
+6. If you are too late, the poison comes as before. Stepping aside always works as well.
+7. Raising it pays like finishing a word. After a volley that was stopped, The Hive shrinks back and rests 1.8 seconds longer.
 
 ### 5.5 Choices made while building [Added]
 
@@ -479,10 +514,12 @@ Change any of these. Most are one number in `src/config/tuning.ts`.
 - **Danger mark:** your visor draws the danger area, with arrows towards the safe side.
 - **Lamp swing:** it sweeps your half of the walkway and 0.4 metres past the middle.
 - **A missed lunge:** the Brute hits the barricade and staggers back about 1.5 metres.
-- **Shockwave:** only the power-up makes one now. It throws regular zombies back to at least 12 metres, and the two masters stand firm.
+- **Shockwave:** only the power-up makes one now. It throws regular zombies back to at least 12 metres and The Hive back by 2.5, unless it is already at the barricade. The Conductor stands firm.
 - **The Hive:** it comes out of the tunnel at 1.4 metres per second until 20 metres, then slows to 0.5. Otherwise you would wait a minute for it.
+- **The Hive's poison:** 1 lump at a time from 21 metres, 2 from 14, 3 from 8 and 4 from 4.5, with 4.6 down to 2.4 seconds between them. All lumps of one throw together cost one health. In 40 simulated fights each, it always won against 30 words per minute, lost 24 of 40 against 35, and always lost against 40 and more.
 - **Screamer:** its scream makes the others 30% faster.
 - **Strikes with the hand:** a zombie raises its hand for 0.55 seconds. Killing it in that time still saves you. It reaches 1.3 metres to the side and shuffles after you when you slide away, so no spot on the walkway stays safe. The same zombie rests 1 to 2 seconds between blows.
+- **Nobody is left out in a crowd:** those in the second row strike over the shoulders of the first, and whoever has been kept out of reach for 2 seconds leans in further. Before, two zombies could stand in each other's way for up to 36 seconds without a blow. In 30 simulated runs of nearly 3 minutes with a crowd, the barricade is now never quiet for more than 2.4 seconds.
 - **Who comes:** all ten types arrive by themselves since phase 7. The developer panel can still call any of them: press 0 to open it.
 
 ### Done when
@@ -539,6 +576,7 @@ A zombie at the barricade leans over and strikes at your face. It stays there, a
 | Every one | The claws leave four bloody slashes across your view, which slowly run off | A tearing blow | Your head is thrown to the side |
 | 1 to 4 | More cracks and blood each time | Heavier breathing, then your heartbeat | A harder jolt each time |
 | 5 | Death sequence | See below | See below |
+| The Hive's poison | Yellow slime runs down your visor | A wet blow | Your head is thrown to the side |
 
 After a hit you can't be hurt for 1.5 seconds, and no new zombie comes for 2.5 seconds.
 
@@ -551,6 +589,13 @@ Lasts about 7 seconds, and **Enter** skips it after the first second. Letters do
 3. They kneel over you and tear at you together. Six blows from different zombies slash across your view, and you hold your hands in front of your face.
 4. Your sight closes in from the edges. You struggle for air while the lights go out one by one.
 5. A last breath in the dark, one heartbeat, a black screen, and **GAME OVER** with your results.
+
+**Killed by The Hive**
+
+1. It takes hold of the barricade and shakes it, all its throats rising together. This is your last chance.
+2. The barricade bursts, pieces fly past you, and it leaps. You fall on your back, and the gun slips away.
+3. It lies on top of you, with its faces right in front of yours. Their mouths open, and yellow poison comes out of all of them, three times.
+4. The poison runs down your visor until nothing else can be seen. You choke, the last bubbles rise, and it is dark.
 
 ### 6.7 Choices made while building [Added]
 
@@ -578,36 +623,40 @@ Lasts about 7 seconds, and **Enter** skips it after the first second. Letters do
 
 **Goal:** a fair challenge that always sits at the edge of your ability.
 
-### 7.1 Difficulty tiers
+### 7.1 Levels [Changed]
 
-| Tier | Kills | Word length | Examples | A new word every | Speed needed* |
+A level is cleared when everyone in it is dead. Then there is a pause of about 5 seconds with a new magazine, and the next one begins.
+
+| Level | Zombies | Most at once | Words, for example | A new word every | Master zombies at the end |
 |---|---|---|---|---|---|
-| 1 | 0 to 14 | 3 to 5 | run, dark, blood | 3.5 s | about 14 WPM |
-| 2 | 15 to 34 | 4 to 6 | grave, tunnel | 3.0 s | about 20 WPM |
-| 3 | 35 to 59 | 6 to 8 | survive, darkness | 2.7 s | about 31 WPM |
-| 4 | 60 to 89 | 8 to 10 | infection, barricade | 2.4 s | about 45 WPM |
-| 5 | 90 to 129 | 10 to 13 | contamination | 2.3 s | about 60 WPM |
-| 6 | 130+ | 12+ | claustrophobic | 2.2 s, slowly dropping | 71 WPM and up |
+| 1 | 8 | 4 | old, yard, ghost | 4.2 s | None |
+| 2 | 12 | 5 | island, wound, jingle | 3.6 s | None |
+| 3 | 14 | 6 | wound, missed, barrier | 3.2 s | 1 tall |
+| 4 | 16 | 7 | warrior, operate, collapse | 2.9 s | 2 tall |
+| 5 | 18 | 8 | avenger, atrocity, outlandish | 2.7 s | 1 round |
+| 6 | 20 | 9 | ferocious, bacterial, scattering | 2.5 s | 1 tall, 1 round |
+| 7 | 22 | 9 | ancestral, southbound, desecrate | 2.35 s | 2 tall, 1 round |
+| 8 | 24 | 10 | earthquakes, immobilize, chemotherapy | 2.2 s | 1 tall, 2 round |
+| 9 | 26 | 10 | thermometers, biochemistry, indefatigable | 2.1 s | 2 tall, 2 round |
+| 10 | 28 | 10 | antibacterial, unapproachable, crystallization | 2.0 s | 3 tall, 2 round |
+| 11 and on | 2 more each | 10 | like level 10 | 5% faster each, down to 1 s | 1 more each, up to 8 |
 
-*\*Estimates. WPM means words per minute, counting 5 letters as one word.*
-
-- **Masters:** The Conductor at 35 kills and The Hive at 90. From 140 they alternate every 50 kills. New regular zombies stop arriving while a master lives.
+- **The tall one** is The Conductor, **the round one** is The Hive. They come once most of the others are dead, 5 seconds apart. Two Conductors can be there together, but only one Hive.
 - **Difficulty setting [Added]:** Easy brings words 25% slower, Hard 25% faster.
 
 ### 7.2 Word rules
 
-- At least 300 words per tier, common enough to recognise
+- All 2,880 words are sorted by how hard they are to type, in ten grades of 288. **Length** counts most. **Key combinations** add to it: two keys with the same finger, a jump over a row, rare letters, and keys for the little finger. So "airless" comes in level 2, and "inhuman", just as long, in level 6
 - Letters only: no hyphens, apostrophes or accents
 - Offensive words removed
 - No two visible words start with the same letter
-- No repeats in a run until the tier's list runs out
-- Runners always get short words, and Screamers get the longest in the tier
-- Harder tiers also favour awkward letter patterns, not just length
+- No repeats in a run until all words of the level are used up
+- Runners always get short words, and Screamers get the longest of the level
 
 ### 7.3 Spawn rules
 
 - Each word counts towards the pace, so a 3-word Brute uses three turns
-- Never more than 10 zombies at once
+- Never more on the platform at once than the level allows, and never more than 10
 - New types are introduced alone, before joining a crowd
 - After a hit, spawning pauses for 2.5 seconds
 
@@ -617,6 +666,7 @@ Lasts about 7 seconds, and **Enter** skips it after the first second. Letters do
 |---|---|
 | Correct letter | 10 |
 | Finished word | 10 × word length |
+| Shield raised | 10 × word length |
 | Walker, Crawler | 50 |
 | Runner, Spitter, Bloater | 75 |
 | Armoured, Screamer | 100 |
@@ -643,19 +693,32 @@ A glowing canister sometimes appears with its own word. Finishing the word uses 
 
 ### 7.6 Results screen
 
-Score, personal best, kills, WPM, accuracy, longest combo, time survived, and your three most-missed letters.
+On the left your score, personal best, levels cleared, kills, longest combo and time survived, with **Enter** to play again. On the right how you typed, all of it on one page:
 
-- **WPM:** correct letters ÷ 5 ÷ minutes, ignoring pauses and moments with no target on screen
+| Part | What it tells you |
+|---|---|
+| Seven numbers | Words per minute, the same with wrong keys, your best ten seconds, speed inside a word, accuracy, how even your rhythm is, and how long you take to find the next word |
+| Speed over the run | A curve with a mark for every wrong key. Point at it for the numbers of that moment |
+| Your keyboard | The redder a key, the more often you missed it. Point at a key to see what you pressed instead and how long you take to reach it. Accuracy of each hand, slowest letters, slowest pairs |
+| Mistakes | Wrong keys, how many you put right and how fast, what you typed in place of what, and why: the key next to it, the same key twice, one letter ahead, or another one |
+| Words | Finished, without a mistake, fastest, slowest. **Missed** words with the reason: it hit you, no shield, or not finished. **Mistyped** words with the wrong letters marked |
+
+- **Words per minute:** correct letters ÷ 5 ÷ minutes, ignoring pauses and moments with nothing to type
 - **Accuracy:** correct letters ÷ all letters pressed
+- **To the millisecond:** every key counts from the moment it goes down, not from the next picture. A slow computer doesn't make you look slower, and slow motion doesn't make you look faster
+- **Fair:** a word that an explosion takes from you is not a missed word
 
 ### 7.7 Choices made while building [Added]
 
 Change any of these. Most are one number in `src/config/tuning.ts`.
 
-- **A little faster than first planned:** from tier 3 on, words come 0.1 to 0.3 seconds sooner. I set the pace with a simulated typist that hesitates, makes mistakes and gets slower in a crowd.
-- **New faces:** a new type comes when nobody else is around, and gets 5 seconds before the next zombie. At least 5 kills lie between two new types.
+- **The pace comes from a simulated typist** that hesitates, makes mistakes, reloads, and gets slower in a crowd.
+- **New faces:** a new type comes when nobody else is around, and gets 5 seconds before the next zombie. At least 3 kills lie between two new types.
 - **Empty platform:** the next zombie then comes within 1.2 seconds, so fast typists never wait.
-- **Masters:** they come once 3 or fewer regular zombies are left, or after 8 seconds. The Conductor hurries to 9 metres, so you don't wait for him.
+- **Masters:** The Conductor hurries to 9 metres, so you don't wait for him.
+- **How many rounds:** you asked for the least in the pistol, but the steps you sent give the sniper rifle 5 rounds and the pistol 12. With 5 rounds the rifle would be reloaded after every word, so the pistol keeps its 12 and the rifles hold more.
+- **The Hive waits for your magazine:** when it rears up over the barricade, a finished word holds it back even while the gun is being reloaded.
+- **The Hive needs room:** zombies in its way step aside.
 - **The Conductor's sentences:** there are 18, all in the style of station announcements.
 - **Marks above a word:** one small diamond for each word still to come.
 - **Power-ups:** the first can come after 10 kills, then one every 26 to 44 seconds, but only while at least 3 zombies are there. The canister hangs from the ceiling for 12 seconds, and its own word also scores. A Bloater's burst and the chain laser work on masters too.
@@ -667,10 +730,10 @@ Change any of these. Most are one number in `src/config/tuning.ts`.
 
 ### Done when
 
-- [x] A full run works from tier 1 to death
-- [x] Automated tests cover scoring, combo, tiers, targeting and word selection
+- [x] A full run works from level 1 to death
+- [x] Automated tests cover scoring, combo, levels, magazines, targeting and word selection
 - [x] A simulated run of 500 kills never shows two words with the same first letter
-- [x] A 40 WPM typist usually reaches tier 3 or 4 on Normal
+- [x] A 40 WPM typist usually reaches level 6 on Normal
 - [ ] No sudden jump in difficulty feels unfair to you
 
 ---
@@ -716,9 +779,9 @@ Walkers and Runners get at least 3 variations each, as you will see them most.
 ### 8.3 Master deaths
 
 - **The Conductor:** its lamp shatters, every light in the station surges, and it falls onto the tracks as a ghost train roars past.
-- **The Hive:** its bodies tear apart one at a time, then the whole mass collapses in a wave of water.
+- **The Hive:** it loses its bodies one at a time, each a head or an upper half, which fly off and stay on the floor. With the last word everything seizes up and swells, and then it bursts: a blast of blood that runs over the floor, up the pillars and walls and onto your visor. What is left lies flat and still.
 
-Both play in slow motion for about 3 seconds, with nothing able to hurt you.
+Both play in slow motion, with the camera moving in closer and nothing able to hurt you: about 3 seconds for The Conductor, and 4.6 for The Hive.
 
 ### 8.4 Special moments [Added]
 
@@ -782,7 +845,7 @@ The game never talks to the database directly. Everything goes through the API, 
 | Table | Contents |
 |---|---|
 | **players** | ID, nickname, hashed access key, date created |
-| **runs** | ID, player, score, kills, WPM, accuracy, best combo, tier reached, duration, difficulty, missed letters, game version, date |
+| **runs** | ID, player, score, kills, WPM, accuracy, best combo, level reached, duration, difficulty, missed letters, game version, date |
 | **settings** | Player, chosen settings, last updated |
 
 Personal bests and leaderboards are calculated from **runs**, so they can't disagree with it.
@@ -823,7 +886,7 @@ A small icon in the menu shows **Synced**, **Waiting** or **Offline**. Nothing i
 - **Graphics quality is not synced.** It belongs to the computer. All other settings move with you.
 - **Failed attempts repeat** after 10 seconds, then with longer and longer pauses of up to 5 minutes, and at once when the connection returns.
 - **Results from before this phase** stay as personal bests in the browser they were made in. They have no run behind them, so they can't go online.
-- **Runs with developer options** (no damage, extra tier, no zombies) are never saved.
+- **Runs with developer options** (no damage, skipped level, no zombies) are never saved.
 - **The word filter** knows English only. It also catches words spelled with numbers or gaps.
 - Leaderboards are a plain table for now. The departure-board look comes in phase 10.
 
@@ -868,15 +931,15 @@ The style was built together with the display in 3.5: old stencil paint, scratch
 
 | Screen | Design |
 |---|---|
-| Loading | Dark tunnel with an approaching light as the progress bar |
-| Title | The live station behind the logo, with zombies shifting in the fog |
+| Loading | A ride through a dark tunnel towards a light, with a line that shows how far it is. The ride keeps its own steady pace, however unevenly the game loads |
+| Title | The live station, with zombies shifting in the fog. The name on one line at the top, the options at the bottom left, and what each key does in one line each down the right side |
 | Pause | Frozen, blurred scene |
-| Settings | Grouped, with instant preview: the station stays in view and every change shows at once |
-| Results | The score counts up, then your numbers appear one by one, with **Enter** to restart at any moment |
+| Settings | In the middle, two columns, with instant preview: the station stays in view and every change shows at once |
+| Results | The score counts up, then the report on your typing appears (7.6), with **Enter** to restart at any moment |
 | Leaderboard | Styled as an old station departure board, whose letters flip over **[Added]** |
 | Credits | Everyone whose work is in the game, with links. Their licences ask for it **[Added]** |
 
-Every menu works with the keyboard alone.
+Every menu works with the keyboard alone, and with the mouse wheel.
 
 ### 10.3 Sound and music
 
@@ -895,7 +958,9 @@ Zombie sounds are directional, so you hear which side they're on, and duller the
 | The Conductor | Three words too low to understand, and the chain of its lamp |
 | The Hive | Several mouths that never agree |
 
-- **Themes:** The Conductor has a train that can't be stopped, The Hive has notes that rub against each other. The menus have a quiet night theme
+- **The score [Changed]:** composed for this game, and played by real instruments. It uses 62 recordings of single notes from two public domain libraries, VSCO 2 and VCSL (listed in CREDITS.md). `tools/score/compose.py` tunes them, puts them in a hall and mixes them into nine loops and one single blow. All share one tempo and one key, so they fit on top of each other
+- **It follows the danger:** calm it is as loud as the old music. Surrounded it is about 4 decibels louder, with trembling violins, low brass and big drums. The shots always stay in front
+- **Masters:** a blow of gong and brass when one appears. The Conductor has a train that can't be stopped, with a bell and screaming brakes. The Hive has neighbouring notes that never agree. The menus have an empty station at night
 - **Ambience:** dripping water, a draught, humming lamps, distant trains, and now and then a creak or a door far away
 - **Silence:** music and station fall silent for 1.6 seconds before a master appears **[Added]**
 
@@ -909,7 +974,7 @@ Zombie sounds are directional, so you hear which side they're on, and duller the
 | Words | Size, easy-reading font, with an example |
 | Comfort | Blood and gore, less flashing, less camera movement |
 
-- **Graphics quality is chosen automatically.** On the first visit the game looks at the graphics chip, draws a few test pictures behind the loading screen, and remembers the result
+- **Graphics quality is chosen automatically.** The game looks at the graphics chip, starts, and then measures all the time how long the graphics card needs for a picture. With enough room it goes up a level, when it gets tight it goes down. Between the levels it makes the picture a little sharper or softer, so you hardly notice. It remembers what was too much. The settings show which level is on now, and you can still choose one by hand
 - **Less flashing** keeps every lamp steady, makes the light of shots far weaker, and lets light and dark change slowly. In a test with every gun, the part of the picture that changes quickly shrank by a third to a half. It is a help, not a guarantee: that is why the warning stays
 - **A gore and flashing-lights warning** appears once, before the first run, with the three comfort settings right there
 
@@ -920,38 +985,43 @@ Measured on this computer (28 and 29 December 2026) at 1920 × 1080 with ten zom
 | Target | Value | Measured |
 |---|---|---|
 | Mid-range gaming laptop, Medium, 1080p | 60 frames per second | 102 (RTX 4050) |
-| Laptop without a graphics card, Low | 30 frames per second | 34 (Intel UHD). It was 11 before this phase |
-| Download before first play | Under 80 MB | 29 MB, and 9 MB more in the background |
-| Time until the title, without the download | | 11 seconds on the first visit, 7 after that |
+| Laptop without a graphics card, Low | 30 frames per second | 34 (Intel UHD). It was 11 before this phase. With The Hive among the crowd 21, and 27 to 29 while it kills you |
+| Download before first play | Under 80 MB | 31 MB until the start page, 35 until you play, and 9 more while you play |
+| Time until the title, without the download | | 2 to 3.5 seconds on the first visit, 1.6 after that. It was 11.7 and 4.9. Without a graphics card 3.2 and 2.0 |
+| The blue wall with poison on it | Not noticeable | 0.5 to 1.5 thousandths of a second more per picture (RTX 4050, High), 2 to 4 (Intel UHD, Low) |
+| Standing still during the opening | Not noticeable | 0.7 seconds in total on the first visit, the longest 0.15. It was 6.8 and 2.7. After that 0.1 in total |
 | Browsers | Current Chrome, Edge and Firefox | Edge. Chrome is built on the same engine. **Firefox isn't tested yet:** it isn't installed here |
 
-Later zombies and masters download in the background while you play.
+The start page only waits for what it shows. The guns, the other zombies, the masters and the music come in the background. If you press Start before your gun is ready, the button says so and the run begins by itself.
 
 ### 10.6 Final testing and release
 
-- [x] Full runs on Low, Medium and High, each with all ten types, all six levels, death, results and restart. A script played them at four times the speed and skipped ahead in the kill count
+- [x] Full runs on Low, Medium and High, each with all ten types, death, results and restart. A script played them at four times the speed and skipped ahead in the kill count
 - [x] A 30-minute session: two full runs and most of a third, about 500 kills, no errors. It stayed between 74 and 124 frames per second, memory stayed at 19 to 26 MB, and nothing keeps piling up. The only stutters (21 frames slower than a tenth of a second) came in the first 6 minutes, while other tests ran on the same computer
 - [x] Slow, average and fast typists on every difficulty: see the table
 - [ ] A full run in Firefox
 - [ ] Publishing to a web address, after you approve it
 
-The middle result of nine simulated runs each:
+The middle result of eleven simulated runs each, with the sniper rifle, measured again with levels and magazines:
 
 | Words per minute | Easy | Normal | Hard |
 |---|---|---|---|
-| 20 | 49 kills, 4.8 min | 34 kills, 2.5 min | 26 kills, 1.7 min |
-| 40 | 102 kills, 7.7 min | 86 kills, 5.3 min | 68 kills, 3.9 min |
-| 60 | 164 kills, 11.0 min | 112 kills, 6.8 min | 111 kills, 6.2 min |
-| 80 | 186 kills, 11.5 min | 163 kills, 9.1 min | 123 kills, 6.0 min |
-| 100 | 242 kills, 13.7 min | 189 kills, 9.7 min | 161 kills, 7.7 min |
+| 20 | Level 4, 45 kills, 5.0 min | Level 3, 31 kills, 2.9 min | Level 3, 31 kills, 2.8 min |
+| 40 | Level 7, 103 kills, 11.4 min | Level 6, 86 kills, 8.1 min | Level 5, 66 kills, 5.6 min |
+| 60 | Level 10, 183 kills, 20.5 min | Level 8, 127 kills, 11.2 min | Level 7, 108 kills, 8.6 min |
+| 80 | Level 11, 223 kills, 23.3 min | Level 9, 166 kills, 14.3 min | Level 8, 142 kills, 10.4 min |
+| 100 | Level 12, 282 kills, 28.2 min | Level 10, 196 kills, 16.4 min | Level 9, 169 kills, 12.3 min |
 
-An average typist on Normal gets the planned 3 to 8 minutes, and faster typing always gets you further. So the numbers of phase 7 stay as they are.
+Faster typing always gets you further. With the pistol the results are about the same: it is empty sooner, but ready again sooner.
 
 ### 10.7 Choices made while building [Added]
 
 - **Low draws fewer pixels:** at most 0.75 million, enlarged to your screen. The words and the display always stay at full sharpness. A computer that starts on Low also loads pictures of half the size
-- **No silence on pause:** the menu theme plays quietly. Everything is silent when the window is in the background
+- **No silence on pause:** the score goes on, calm and dull, as if behind a door. Everything is silent when the window is in the background
 - **Browsers only allow sound after your first key or click,** so the title is silent until then
+- **The opening is drawn by a separate part of the browser,** which nothing else can hold up. The graphics card gets its work in small bites meanwhile
+- **Your old choice of graphics was reset once.** Automatic can do more now than when you chose Low by hand, so everybody starts with it again. What you choose from now on stays
+- **What metal reflects comes from a file:** a photograph of the station, taken in the game. Taking it at every start cost a second or more
 - **Not everyone groans at once:** one voice at a time, and those who are close speak more often
 
 ### Done when
@@ -992,10 +1062,10 @@ If you leave these alone, I'll build the default.
 
 - [x] A run works from title to death to instant restart
 - [x] All 8 zombies and both masters work, each with its own movement and death
-- [ ] All 6 tiers feel fair (the simulated typists say so, your own hands decide)
+- [ ] All levels feel fair (the simulated typists say so, your own hands decide)
 - [x] The fifth hit always ends the run
 - [x] Every word is readable when it needs typing
-- [x] Performance targets are met (Firefox still to be tested)
+- [x] Performance targets are met (Firefox still to be tested. Without a graphics card it drops below 30 while The Hive is there)
 - [ ] Scores sync correctly and offline play works (tested on this computer, not yet online)
 - [ ] Every model, texture and sound is licensed and credited (all are credited in the game. One is open: the laser rifle is fan art of a design from the Fallout games, so its artist's licence may not be enough. Decide before publishing)
 

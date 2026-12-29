@@ -1,10 +1,13 @@
 import { COMBO_COLOURS } from '../config/comboColours';
-import { POWERS, STRIKES, TIERS } from '../config/tuning';
+import { countOf, levelOf } from '../config/levels';
+import { POWERS, STRIKES } from '../config/tuning';
 import { WEAPONS, WEAPON_KINDS, type WeaponKind } from '../config/weapons';
 import type { GameEvent, Simulation } from '../core/simulation';
+import { Hologram } from './hologram';
 import { icon } from './icons';
 import { KillFeed } from './killFeed';
 import { showWord } from './letters';
+import { LevelSign } from './levelSign';
 import { Radar, write } from './radar';
 import { Ruler } from './ruler';
 import type { Panel } from './wordLayout';
@@ -13,7 +16,8 @@ const byId = (id: string) => document.getElementById(id)!;
 
 /**
  * The on-screen display. Everything sits at the edges, so the platform stays free: health and kills top left, you and
- * your last kills top right, weapons at the right, the radar bottom left and the ruler at the bottom.
+ * your last kills top right, weapons at the right, the radar bottom left, the ruler at the bottom, and
+ * the magazine in your gun bottom right.
  */
 export class Hud {
   private readonly root = byId('hud');
@@ -21,18 +25,24 @@ export class Hud {
   private readonly marks: HTMLElement[] = [];
   private readonly healthLeft = this.health.querySelector('b')!;
   private readonly kills = byId('kills').querySelector('b')!;
-  private readonly threat = byId('threat');
-  private readonly threatLevel = this.threat.querySelector('b')!;
+  private readonly level = byId('level');
+  private readonly levelNumber = this.level.querySelector('b')!;
+  private readonly levelCount = this.level.querySelector('small')!;
+  private readonly levelsCleared = this.level.querySelector('em')!;
+  private readonly sign = new LevelSign(byId('sign'));
   private readonly score = byId('score');
   private readonly combo = byId('combo');
-  private readonly level = this.combo.querySelector('b')!;
+  private readonly comboLevel = this.combo.querySelector('b')!;
   private readonly power = byId('power');
   private readonly current = byId('current');
   private readonly weapons = byId('weapons');
   private readonly feed = new KillFeed(byId('feed'));
   private readonly radar = new Radar(byId('radar'));
   private readonly ruler = new Ruler(byId('ruler'));
+  private readonly ammo = new Hologram(byId('ammo'));
   private weapon: WeaponKind = WEAPON_KINDS[0];
+  /** How many rounds each gun has left, behind its name. Another gun is often faster than a reload. */
+  private readonly rounds: HTMLElement[] = [];
   /** Seconds the names of the weapons stay on screen. */
   private listed = 0;
   private named = false;
@@ -43,7 +53,7 @@ export class Hud {
   private run: Simulation | null = null;
   /** Where the parts of the display are now, so that no word hides behind them. */
   panels: Panel[] = [];
-  private readonly parts = ['vitals', 'profile', 'weapons', 'radar', 'ruler'].map(byId);
+  private readonly parts = ['vitals', 'profile', 'weapons', 'radar', 'ruler', 'ammo'].map(byId);
 
   constructor() {
     this.root.style.setProperty('--icons', `url("${import.meta.env.BASE_URL}assets/weapon/icons.webp")`);
@@ -60,6 +70,7 @@ export class Hud {
       gun.style.setProperty('--n', `${i}`);
       const name = document.createElement('span');
       name.textContent = WEAPONS[kind].name;
+      this.rounds.push(name.appendChild(document.createElement('b')));
       slot.append(number, gun, name);
       this.weapons.append(slot);
     });
@@ -93,12 +104,15 @@ export class Hud {
       this.current.classList.add('misfire');
       setTimeout(() => this.current.classList.remove('misfire'), 120);
     } else if (event.type === 'killed') this.feed.add(event, this.weapon, sim.score.combo);
+    else if (event.type === 'level') this.sign.begins(event.level);
+    else if (event.type === 'cleared') this.sign.cleared(event.level, countOf(levelOf(event.level)));
   }
 
   update(sim: Simulation, dt: number): void {
     if (sim !== this.run) {
       this.run = sim;
       this.feed.clear();
+      this.sign.hide();
     }
     const left = STRIKES.max - sim.strikes;
     this.marks.forEach((mark, i) => mark.classList.toggle('lost', i >= left));
@@ -107,7 +121,7 @@ export class Hud {
     write(this.healthLeft, `${left}`);
     this.health.setAttribute('aria-label', `${left} of ${STRIKES.max} health left`);
     write(this.kills, `${sim.kills}`);
-    this.showThreat(sim);
+    this.showLevel(sim);
 
     // The score counts up quickly, but always lands exactly on the real number.
     const gap = sim.score.points - this.shownPoints;
@@ -117,8 +131,8 @@ export class Hud {
     const { combo } = sim.score;
     this.combo.style.setProperty('--combo', COMBO_COLOURS[combo - 1]!);
     this.combo.style.setProperty('--progress', sim.score.comboProgress.toFixed(3));
-    write(this.level, `x${combo}`);
-    if (combo > this.shownCombo) this.level.animate([{ scale: 1.6 }, { scale: 1 }], { duration: 260, easing: 'ease-out' });
+    write(this.comboLevel, `x${combo}`);
+    if (combo > this.shownCombo) this.comboLevel.animate([{ scale: 1.6 }, { scale: 1 }], { duration: 260, easing: 'ease-out' });
     this.shownCombo = combo;
 
     this.listed = Math.max(0, this.listed - dt);
@@ -127,9 +141,11 @@ export class Hud {
       this.named = shown;
       this.look();
     }
+    if (shown) WEAPON_KINDS.forEach((kind, i) => write(this.rounds[i]!, `${sim.guns.rounds[kind]}`));
     this.showPower(sim);
     this.radar.update(sim, dt);
     this.ruler.update(sim.player.x, sim.attack);
+    this.ammo.update(sim.guns, dt);
     const { text = '', typed = 0 } = sim.target?.word ?? {};
     // Long sentences are made to fit.
     this.current.style.setProperty('--long', `${Math.max(18, text.length)}`);
@@ -148,12 +164,12 @@ export class Hud {
     }
   };
 
-  /** How fierce it is by now, and how far it is to the next level. */
-  private showThreat({ kills, tier }: Simulation): void {
-    write(this.threatLevel, `${tier + 1}`);
-    const from = TIERS[tier]!.fromKills;
-    const next = TIERS[tier + 1]?.fromKills;
-    this.threat.style.setProperty('--progress', `${next === undefined ? 1 : Math.max(0, Math.min(1, (kills - from) / (next - from)))}`);
+  /** The level you are in, how many of it are dead, and how many levels are behind you. */
+  private showLevel({ level, cleared, progress: { killed, total } }: Simulation): void {
+    write(this.levelNumber, `${level}`);
+    write(this.levelCount, `${killed}/${total}`);
+    write(this.levelsCleared, cleared === 0 ? '' : `${cleared} cleared`);
+    this.level.style.setProperty('--progress', `${killed / total}`);
   }
 
   /** The power-up at work and how much of it is left. */

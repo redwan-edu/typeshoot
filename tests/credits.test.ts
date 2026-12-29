@@ -13,4 +13,5 @@ it('names everyone in the game whose licence asks for it', () => {
     expect(written).toContain(by);
   }
   expect(shown.map(({ from }) => from)).toContain('https://zenodo.org/records/8127870');
+  for (const { from } of CREDITS.find(({ title }) => title === 'Music')!.items) expect(written).toContain(from);
 });

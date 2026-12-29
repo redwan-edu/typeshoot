@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { QUALITY, pixelRatioFor, type Quality } from '../config/quality';
 import { ASSETS, type Assets, type Textures } from './assets';
 import { Atmosphere, type Lamp } from './atmosphere';
+import { Barricade } from './barricade';
 import { FloorReflection } from './floorReflection';
 import { LightProbes } from './lightProbes';
 import { LightShow, type StationEvent } from './lightShow';
+import { drawables, drawn, prepare, sendPictures, type Drawing } from './preparing';
+import { loadReflections } from './reflections';
 import { shared } from './shared';
 import { pretendSimple, useSimple } from './simple';
 import { LIGHT_COLOURS, SURFACES, useBakedLight, type MaterialSpec } from './materials';
@@ -27,11 +30,17 @@ export class Station {
   /** The station's light at points in the air. Set once loaded. */
   probes!: LightProbes;
   private scenery: THREE.Object3D | null = null;
-  private readonly photo = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType });
   private atmosphere: Atmosphere | null = null;
   private reflection: FloorReflection | null = null;
+  /** False until the graphics card is ready to draw what the puddles mirror. */
+  private mirrors = false;
+  /** Stands in for a real one while materials are prepared. */
+  private readonly anyTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  /** Share of the pixels along each side that are drawn. */
+  private sharpness = 1;
   private quality: Quality = 'medium';
   private width = 1;
+  private smothered = false;
   private height = 1;
 
   /** `hiddenInWater` lists things puddles must not mirror, such as the player's gun. */
@@ -44,8 +53,8 @@ export class Station {
     scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(0.012, 0.019, 0.021), 0.037);
   }
 
-  async load({ textures, json, model }: Assets): Promise<void> {
-    const [probes, gltf, info, scales, hall, things, noise, plaster] = await Promise.all([
+  async load({ textures, json, model, binary }: Assets): Promise<void> {
+    const [probes, gltf, info, scales, hall, things, noise, plaster, reflections] = await Promise.all([
       LightProbes.load({ json }),
       model('station/station.glb'),
       json<StationInfo>('station/station.json'),
@@ -54,8 +63,10 @@ export class Station {
       loadLightMap('things'),
       textures.get('noise.png', false),
       textures.get('cracked_concrete_wall_diff.webp', true),
+      loadReflections(binary('station/reflections.webp')),
     ]);
     this.probes = probes;
+    this.scene.environment = reflections;
     shared.uNoise.value = noise;
     shared.uPlaster.value = plaster;
 
@@ -89,9 +100,12 @@ export class Station {
     this.scene.add(gltf.scene);
     this.addLights(info);
     this.scenery = gltf.scene;
-    // Stands in for the photograph until everything is ready for it. Without one, every material would need a version of its own.
-    this.photograph(false);
     this.setQuality(this.quality);
+  }
+
+  /** What the station itself consists of. Everything else in the scene comes and goes. */
+  get parts(): THREE.Object3D[] {
+    return [this.scenery!, this.atmosphere!.group];
   }
 
   setQuality(quality: Quality): void {
@@ -117,6 +131,11 @@ export class Station {
     this.resize(this.width, this.height);
   }
 
+  /** From now on the puddles mirror what is above them. */
+  startMirroring(): void {
+    this.mirrors = true;
+  }
+
   /** As if it had another quality, so shaders can be made for it. Call what you get back right after that. */
   pretend(quality: Quality): () => void {
     const q = QUALITY[quality];
@@ -140,10 +159,31 @@ export class Station {
   resize(width: number, height: number): void {
     this.width = width;
     this.height = height;
-    const ratio = pixelRatioFor(this.quality, width, height, devicePixelRatio);
+    const ratio = pixelRatioFor(this.quality, width, height, devicePixelRatio, this.sharpness) * Math.sqrt(this.smothered ? QUALITY[this.quality].smothered : 1);
     if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
     const scale = QUALITY[this.quality].reflection * this.renderer.getPixelRatio();
     this.reflection?.setSize(width * scale, height * scale);
+  }
+
+  /** Draws a coarser picture, to save time. */
+  sharpen(sharpness: number): void {
+    if (sharpness === this.sharpness) return;
+    this.sharpness = sharpness;
+    this.resize(this.width, this.height);
+  }
+
+  /** The Hive lies on top of you, or not any more. */
+  smother(on: boolean): void {
+    if (on === this.smothered) return;
+    this.smothered = on;
+    this.resize(this.width, this.height);
+  }
+
+  /** Gets the barricade ready to be broken. It stays as it is until then. */
+  loosenBarricade(): Barricade {
+    const barricade = new Barricade(this.scenery!);
+    this.scene.add(barricade.group);
+    return barricade;
   }
 
   /** Something that can be heard as well. */
@@ -169,6 +209,9 @@ export class Station {
     if (event) this.begin(event);
     const { levels } = this.show;
     shared.uTime.value += dt;
+    // Puddles don't suddenly show something: their mirror image fades in.
+    const { uMirror } = shared;
+    uMirror.value = this.mirrors && this.reflection ? Math.min(1, uMirror.value + Math.min(dt, 0.05) * 1.6) : 0;
     shared.uLevels.value.set(levels.steady, levels.flicker, levels.train, levels.red);
     for (const spot of this.spots) spot.intensity = LAMP_POWER * levels.steady;
     for (const p of this.points) p.light.intensity = p.full * levels[p.group];
@@ -176,14 +219,27 @@ export class Station {
     this.atmosphere?.update(dt, levels, this.show.rumble);
   }
 
-  /** Prepares the shaders of something new, without stopping the game. */
+  /** Prepares the materials of something new, without stopping the game. */
   async compile(part: THREE.Object3D, camera: THREE.Camera): Promise<void> {
-    await Promise.all([this.renderer.compileAsync(part, camera, this.scene), this.reflection?.compile(this.renderer, part, this.scene, camera)]);
+    await prepare(this.renderer, this.drawings([part], camera, this.quality));
+  }
+
+  /** Prepares all of this for another level, while the game goes on with the present one. */
+  async compileFor(quality: Quality, parts: readonly THREE.Object3D[], camera: THREE.Camera): Promise<void> {
+    await prepare(this.renderer, this.drawings(parts, camera, quality), undefined, () => this.pretend(quality));
+  }
+
+  /** On the screen, and in the puddles as well if that level has any reflections. */
+  drawings(parts: readonly THREE.Object3D[], camera: THREE.Camera, quality = this.quality): Drawing[] {
+    const { scene } = this;
+    const all = (leaveOut: readonly THREE.Object3D[] = []) => drawnIn(parts, leaveOut);
+    const mirrored = QUALITY[quality].reflection > 0 ? all([...this.wet, ...this.hiddenInWater]).map((what) => ({ what, camera, scene, to: this.anyTarget })) : [];
+    return [...all().map((what) => ({ what, camera, scene })), ...mirrored];
   }
 
   /** Draws what the puddles mirror. Call before drawing the scene itself. */
   renderReflection(camera: THREE.PerspectiveCamera): void {
-    this.reflection?.render(this.renderer, this.scene, camera);
+    if (this.mirrors) this.reflection?.render(this.renderer, this.scene, camera);
   }
 
   /** Glowing tubes and glass don't use the baked light. */
@@ -241,33 +297,18 @@ export class Station {
     this.scene.add(this.atmosphere.group);
   }
 
-  /** Prepares every shader that the first picture needs, all of them side by side. */
-  async compileAll(camera: THREE.Camera, onProgress: (done: number) => void): Promise<void> {
-    this.renderer.setRenderTarget(this.photo);
-    const photo = this.renderer.compileAsync(this.scenery!, new THREE.PerspectiveCamera(), this.scene);
-    this.renderer.setRenderTarget(null);
-    const everything = Promise.all([photo, this.compile(this.scene, camera)]);
-    const programs = this.renderer.info.programs as unknown as { isReady(): boolean }[];
-    const timer = setInterval(() => onProgress(programs.filter((program) => program.isReady()).length / programs.length), 120);
-    await everything.finally(() => clearInterval(timer));
-  }
-
-  /** Photographs the station once from the middle, for reflections in metal and glass. `real` is false for a black picture. */
-  photograph(real = true): void {
-    const before = this.scene.environment;
-    if (real) {
-      const camera = new THREE.CubeCamera(0.1, 60, this.photo);
-      camera.position.set(0, 1.9, -7);
-      shared.uLevels.value.set(1, 0.8, 0.9, 0.6);
-      camera.update(this.renderer, this.scene);
-    }
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromCubemap(this.photo.texture).texture;
-    pmrem.dispose();
-    before?.dispose();
-    if (real) this.photo.dispose();
+  /** Prepares everything that the first picture needs: `parts` of the scene, and `more`. Their pictures go to the graphics card meanwhile. */
+  async prepareFirst(parts: readonly THREE.Object3D[], camera: THREE.Camera, more: readonly Drawing[], onProgress: (done: number) => void): Promise<void> {
+    const { scene, renderer } = this;
+    const pictures = [shared.uNoise.value!, shared.uPlaster.value!, scene.environment!];
+    await Promise.all([
+      prepare(renderer, [...drawnIn(parts).map((what) => ({ what, camera, scene })), ...more], onProgress),
+      sendPictures(renderer, parts.flatMap((part) => drawables(part)), pictures),
+    ]);
   }
 }
+
+const drawnIn = (parts: readonly THREE.Object3D[], leaveOut: readonly THREE.Object3D[] = []): THREE.Object3D[] => parts.flatMap((part) => drawn(part, leaveOut));
 
 /** Matches the strength of the lamps used in Blender. */
 const LAMP_POWER = 31.8;

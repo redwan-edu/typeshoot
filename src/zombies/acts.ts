@@ -132,7 +132,7 @@ export class Acts {
     // Leaning back takes a moment, so it never jumps.
     this.forward *= Math.exp(-dt * 9);
     if (this.forward < 0.01) this.forward = 0;
-    this.lift = 0.5 * this.forward;
+    this.lift = 0.5 * Math.min(OVER[kind], this.forward);
     this.footing = 1;
     this.floor = true;
     this.over.looks = false;
@@ -157,8 +157,10 @@ export class Acts {
         this.strike(time, SWIPE.lands, hand, wish);
         const there = smooth(0.12, SWIPE.lands, time) * smooth(SWIPE.lasts, SWIPE.lasts - 0.42, time);
         Object.assign(wish, { reach: 1, bend: -8 + 44 * there, jaw: 0.72, nod: -10 - 16 * there, shiver: 0.2 });
-        this.forward = Math.max(this.forward, OVER[kind] * there);
-        this.lift = 0.5 * this.forward;
+        // From behind the others it has further to go.
+        const behind = Math.min(SWIPE.over, Math.max(0, at.distance - nearest(kind)));
+        this.forward = Math.max(this.forward, (OVER[kind] + behind) * there);
+        this.lift = 0.5 * Math.min(OVER[kind], this.forward);
         this.floor = this.forward < 0.05;
         this.footing = this.floor ? 1 : 0;
         break;

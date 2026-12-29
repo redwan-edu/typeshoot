@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LONGEST_WORD, impossible, mostPoints, readRun, tierOf } from '../server/rules';
+import { LONGEST_WORD, impossible, mostPoints, readRun } from '../server/rules';
+import { reachedBy } from '../src/config/levels';
 import { acceptNickname } from '../server/names';
 import { DIFFICULTIES } from '../src/config/tuning';
 import { Simulation } from '../src/core/simulation';
@@ -40,7 +41,8 @@ describe('real runs', () => {
           if (!run) continue;
           expect(readRun(JSON.parse(JSON.stringify(run)))).toEqual(run);
           expect([difficulty, seed, impossible(run)]).toEqual([difficulty, seed, null]);
-          expect(tierOf(run.kills)).toBe(sim.tier + 1);
+          const { killed, total } = sim.progress;
+          expect(reachedBy(run.kills).level).toBe(killed === total ? sim.level + 1 : sim.level);
           expect(longest).toBeLessThanOrEqual(LONGEST_WORD);
         }
       }
@@ -50,7 +52,7 @@ describe('real runs', () => {
   it('are not taken down when developer options helped, or when nothing was hit', () => {
     const { sim } = play(1, players.fast!, 'normal', 40);
     expect(takeDown(sim)).not.toBeNull();
-    for (const help of [{ damageOff: true }, { spawningOff: true }, { tierBoost: 2 }]) {
+    for (const help of [{ damageOff: true }, { spawningOff: true }, { skipped: true }]) {
       expect(takeDown(Object.assign(Object.create(sim) as Simulation, help))).toBeNull();
     }
     expect(takeDown(new Simulation(seeded(1)))).toBeNull();

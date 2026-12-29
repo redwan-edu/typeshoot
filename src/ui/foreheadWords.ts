@@ -101,7 +101,8 @@ export class ForeheadWords {
   /** The word is gone: what is left of it glows for a moment and burns up. Whatever comes next on this label burns in. */
   burnUp(label: HTMLElement): void {
     if (!this.placed.has(label)) return;
-    label.getAnimations().forEach((animation) => animation.finish());
+    // One that never ends can't be finished either.
+    for (const animation of label.getAnimations()) if (animation.effect?.getComputedTiming().endTime !== Infinity) animation.finish();
     const ash = label.cloneNode(true) as HTMLElement;
     ash.classList.add('ash');
     ash.addEventListener('animationend', (e) => e.target === ash && ash.remove());

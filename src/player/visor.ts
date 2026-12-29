@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { CLAWS, acidOnGlass, bloodOnGlass, clawsOnGlass, crackedGlass, dropsOnGlass } from './visorDamage';
+import type { Drawing } from '../world/preparing';
+import { CLAWS, PAINTINGS, type Painting, type PaintingName } from './visorDamage';
+import type { Painted } from './visorWorker';
 import { LENS } from '../config/weapons';
 import { shared } from '../world/shared';
 
@@ -8,8 +10,12 @@ export interface VisorState {
   cracked: number;
   /** Blood at the edges, and with it dimmer colours. */
   blood: number;
+  /** Drops of someone else's blood. They run off again. */
+  spray: number;
   /** Acid eating into the glass. */
   acid: number;
+  /** Thick yellow poison running down the glass. At 1 it covers everything. */
+  vomit: number;
   /** Drops of water after falling into a puddle. */
   wet: number;
   /** Frost creeping in from the edges. */
@@ -22,7 +28,7 @@ export interface VisorState {
   scope: number;
 }
 
-const CLEAN: Readonly<VisorState> = { cracked: 0, blood: 0, acid: 0, wet: 0, cold: 0, hurt: 0, dark: 0, scope: 0 };
+const CLEAN: Readonly<VisorState> = { cracked: 0, blood: 0, spray: 0, acid: 0, vomit: 0, wet: 0, cold: 0, hurt: 0, dark: 0, scope: 0 };
 
 /** One blow of a hand with claws, left in blood on the glass. */
 interface Slash {
@@ -40,6 +46,40 @@ interface Slash {
 }
 const SLASHES = 4;
 
+/** Everything that is painted on it beforehand. */
+type Paint = Record<PaintingName, { value: THREE.Texture }>;
+
+function paintAll(): Promise<Record<PaintingName, Painting>> {
+  const paintHere = () => Object.fromEntries(Object.entries(PAINTINGS).map(([name, paint]) => [name, paint()])) as Record<PaintingName, Painting>;
+  return new Promise((resolve) => {
+    try {
+      const worker = new Worker(new URL('./visorWorker.ts', import.meta.url), { type: 'module', name: 'visor' });
+      const done: Partial<Record<PaintingName, Painting>> = {};
+      worker.onmessage = ({ data }: MessageEvent<Painted>) => {
+        done[data.name] = data.painting;
+        if (Object.keys(done).length < Object.keys(PAINTINGS).length) return;
+        worker.terminate();
+        resolve(done as Record<PaintingName, Painting>);
+      };
+      worker.onerror = () => resolve(paintHere());
+    } catch {
+      resolve(paintHere());
+    }
+  });
+}
+
+function textureOf({ size, pixels }: Painting): THREE.Texture {
+  // Thick poison repeats without a seam, everything else is there once.
+  const exact = pixels instanceof Float32Array;
+  const texture = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat, exact ? THREE.FloatType : THREE.UnsignedByteType);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = exact ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = !exact;
+  texture.wrapS = texture.wrapT = exact ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 /** The glass in front of the player's eyes. It bends and stains the finished picture, and costs nothing while it is clean. */
 export class Visor {
   readonly state: VisorState = { ...CLEAN };
@@ -52,22 +92,28 @@ export class Visor {
   private copy: THREE.FramebufferTexture | null = null;
   private readonly buffer = new THREE.Vector2();
 
-  constructor() {
-    const values = Object.fromEntries(['uCracked', 'uBlood', 'uAcid', 'uWet', 'uCold', 'uHurt', 'uDark', 'uScope', 'uTime'].map((name) => [name, { value: 0 }]));
+  /** Has everything painted that can be on the glass. */
+  static async make(): Promise<Visor> {
+    const paintings = await paintAll();
+    return new Visor(Object.fromEntries(Object.entries(paintings).map(([name, painting]) => [name, { value: textureOf(painting) }])) as Paint);
+  }
+
+  private constructor(paint: Paint) {
+    const values = Object.fromEntries(['uCracked', 'uBlood', 'uSpray', 'uAcid', 'uVomit', 'uWet', 'uCold', 'uHurt', 'uDark', 'uScope', 'uTime'].map((name) => [name, { value: 0 }]));
     this.glass = new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({
         depthTest: false, depthWrite: false, toneMapped: false,
-        uniforms: { ...values, uPicture: { value: null }, uCracks: { value: crackedGlass() }, uBloodMap: { value: bloodOnGlass() }, uDrops: { value: dropsOnGlass() }, uAcidMap: { value: acidOnGlass() }, uClaws: { value: clawsOnGlass() }, uShape: { value: 1 }, uLens: { value: this.lens }, uGore: shared.uGore, uSlash: { value: this.slashes.map(() => new THREE.Vector4()) }, uSlashAt: { value: this.slashes.map(({ at }) => at) } },
+        uniforms: { ...values, ...paint, uPicture: { value: null }, uShape: { value: 1 }, uLens: { value: this.lens }, uGore: shared.uGore, uSlash: { value: this.slashes.map(() => new THREE.Vector4()) }, uSlashAt: { value: this.slashes.map(({ at }) => at) } },
         vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }',
         // The picture is already tone mapped and ready for the screen, so nothing is converted here.
         fragmentShader: /* glsl */ `
-          uniform sampler2D uPicture, uCracks, uBloodMap, uDrops, uAcidMap, uClaws;
+          uniform sampler2D uPicture, uCracks, uBloodMap, uDrops, uAcidMap, uClaws, uPoison;
           // Each slash: seconds since it landed, the side it came from, its turn, and how fresh it is.
           uniform vec4 uSlash[ ${SLASHES} ];
           uniform vec3 uSlashAt[ ${SLASHES} ];
           uniform vec3 uLens;
-          uniform float uCracked, uBlood, uAcid, uWet, uCold, uHurt, uDark, uScope, uTime, uShape, uGore;
+          uniform float uCracked, uBlood, uSpray, uAcid, uVomit, uWet, uCold, uHurt, uDark, uScope, uTime, uShape, uGore;
           varying vec2 at;
 
           float bloodAt( vec2 p ) { return texture2D( uBloodMap, vec2( p.x, 1.0 - p.y ) ).r; }
@@ -91,6 +137,17 @@ export class Visor {
               most = max( most, ( map.r - mix( 0.98, 0.20, slash.w ) ) * there );
             }
             return most;
+          }
+
+          // Height of the poison: thick tongues that crawl down, each at its own speed, with lumps in them.
+          float vomitAt( vec2 p ) {
+            vec2 q = vec2( p.x * uShape, p.y );
+            q.x += 0.012 * sin( p.y * 7.0 + 1.0 ) + 0.006 * sin( p.y * 17.0 + q.x * 5.0 );
+            float tongues = texture2D( uPoison, vec2( q.x * 0.62, - q.y * 0.42 - uTime * 0.03 ) ).r;
+            float runs = texture2D( uPoison, vec2( q.x * 1.35 + 0.37, - q.y * 0.62 - uTime * 0.085 ) ).r;
+            float lumps = texture2D( uPoison, vec2( q.x * 1.10, - q.y * 1.10 - uTime * 0.06 ) + 0.61 ).g;
+            // More of it at the top, where it comes from.
+            return 0.48 * tongues + 0.30 * runs + 0.22 * lumps + 0.22 * ( p.y - 0.5 );
           }
 
           void main() {
@@ -136,10 +193,21 @@ export class Visor {
               shine += vec3( 0.07, 0.09, 0.03 ) * acid * swell * smoothstep( 0.35, 0.8, dot( ( bubble.rg - 0.5 ) * 2.0, vec2( -0.5, -0.8 ) ) );
             }
 
+            float poison = 0.0, filth = 0.0;
+            vec2 pour = vec2( 0.0 );
+            if ( uVomit > 0.0 ) {
+              filth = vomitAt( at );
+              pour = vec2( vomitAt( at + vec2( 0.005, 0.0 ) ) - filth, vomitAt( at + vec2( 0.0, 0.008 ) ) - filth );
+              float rim = 0.90 - 0.92 * uVomit;
+              poison = smoothstep( rim, rim + 0.022, filth );
+              filth = smoothstep( rim, rim + 0.34, filth );
+              bend += pour * poison * 0.9;
+            }
+
             // Blood: thick in the middle of each drop, rounded at its rim.
-            float level = 1.02 - uBlood * 0.72;
+            float level = 1.02 - max( uBlood, uSpray ) * 0.72;
             float h = bloodAt( at );
-            float blood = uBlood > 0.0 ? smoothstep( level, level + 0.07, h ) : 0.0;
+            float blood = max( uBlood, uSpray ) > 0.0 ? smoothstep( level, level + 0.07, h ) : 0.0;
             vec2 slope = 0.35 * vec2( bloodAt( at + vec2( 0.005, 0.0 ) ) - bloodAt( at - vec2( 0.005, 0.0 ) ), bloodAt( at + vec2( 0.0, 0.005 ) ) - bloodAt( at - vec2( 0.0, 0.005 ) ) );
             bend += slope * blood * 0.10;
 
@@ -156,9 +224,9 @@ export class Visor {
             vec2 lensAway = ( at - 0.5 - uLens.xy * 0.5 ) * vec2( uShape, 1.0 );
             float fromLens = length( lensAway );
             float beside = uScope * smoothstep( ${(LENS * 0.97).toFixed(4)}, ${(LENS * 1.25).toFixed(4)}, fromLens );
-            if ( uAcid > 0.0 || uHurt > 0.3 || beside > 0.01 ) {
+            if ( uAcid > 0.0 || uVomit > 0.0 || uHurt > 0.3 || beside > 0.01 ) {
               // Out of focus.
-              float far = 0.012 * max( max( uAcid * ( 0.3 + acid ), ( uHurt - 0.3 ) * 0.7 ), beside * 0.45 );
+              float far = 0.012 * max( max( max( uAcid * ( 0.3 + acid ), uVomit * ( 0.25 + 1.5 * poison ) ), ( uHurt - 0.3 ) * 0.7 ), beside * 0.45 );
               picture = vec3( 0.0 );
               for ( int i = 0; i < 20; i ++ ) {
                 float turn = float( i ) * 2.39996;
@@ -209,6 +277,17 @@ export class Visor {
             picture *= mix( vec3( 1.0 ), vec3( 0.30, 0.20, 0.10 ), burnt * 0.85 );
             // Thin at its rim, thicker and darker towards the middle.
             picture = mix( picture, picture * mix( vec3( 0.86, 0.95, 0.42 ), vec3( 0.55, 0.62, 0.12 ), eaten ) + vec3( 0.012, 0.017, 0.001 ), acid );
+            if ( poison > 0.0 ) {
+              // Light still comes through where it is thin.
+              vec3 thin = picture * vec3( 0.95, 0.74, 0.16 ) + vec3( 0.030, 0.021, 0.001 );
+              vec3 fat = vec3( 0.36, 0.255, 0.030 ) * ( 0.16 + 1.05 * around ) + picture * vec3( 0.12, 0.09, 0.02 );
+              fat *= 0.62 + 0.75 * texture2D( uPoison, at * vec2( uShape, 1.0 ) * vec2( 1.7, 0.9 ) + vec2( 0.2, - uTime * 0.1 ) ).g;
+              vec3 slop = mix( thin, fat, smoothstep( 0.04, 0.5, filth ) );
+              slop += vec3( 0.95, 0.86, 0.55 ) * smoothstep( 0.008, 0.04, pour.y - 0.5 * pour.x ) * ( 0.05 + 0.42 * around );
+              slop *= 1.0 - 0.35 * smoothstep( 0.0, 0.05, - pour.y );
+              // Without gore it stays, but as grey sludge.
+              picture = mix( picture, mix( vec3( dot( slop, vec3( 0.4 ) ) ), slop, 0.45 + 0.55 * uGore ), poison * 0.98 );
+            }
             if ( uCold > 0.0 ) {
               // Ferns of ice that grow inwards along the glass.
               float fern = 0.55 * texture2D( uAcidMap, square.yx * vec2( 3.1, 2.3 ) ).r + 0.45 * texture2D( uBloodMap, square * 3.7 ).r;
@@ -241,6 +320,10 @@ export class Visor {
     else oldest.at.set(any(0.22) + from * 0.03, any(0.12), 1);
   }
 
+  get drawing(): Drawing {
+    return { what: this.glass, camera: this.camera, scene: this.scene };
+  }
+
   /** Redraws the finished picture as seen through the glass. */
   render(renderer: THREE.WebGLRenderer, dt: number): void {
     const { uniforms } = this.glass.material;
@@ -251,8 +334,8 @@ export class Visor {
       (uniforms.uSlash!.value as THREE.Vector4[])[i]!.set(slash.age, slash.from, slash.turn, slash.fresh);
     });
     if (this.clean) return;
-    const { cracked, blood, acid, wet, cold, hurt, dark, scope } = this.state;
-    for (const [name, value] of Object.entries({ uCracked: cracked, uBlood: blood, uAcid: acid, uWet: wet, uCold: cold, uHurt: hurt, uDark: dark, uScope: scope })) uniforms[name]!.value = value;
+    const { cracked, blood, spray, acid, vomit, wet, cold, hurt, dark, scope } = this.state;
+    for (const [name, value] of Object.entries({ uCracked: cracked, uBlood: blood, uSpray: spray, uAcid: acid, uVomit: vomit, uWet: wet, uCold: cold, uHurt: hurt, uDark: dark, uScope: scope })) uniforms[name]!.value = value;
     renderer.getDrawingBufferSize(this.buffer);
     const { x: width, y: height } = this.buffer;
     if (this.copy?.image.width !== width || this.copy.image.height !== height) {

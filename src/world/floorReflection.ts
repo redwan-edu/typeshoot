@@ -1,10 +1,6 @@
 import * as THREE from 'three';
 import { shared } from './shared';
 
-/** A list of objects that Three.js can walk through as if they were one. */
-const gathered = (objects: readonly THREE.Object3D[]): THREE.Object3D =>
-  ({ traverse: (visit: (o: THREE.Object3D) => void) => objects.forEach(visit), traverseVisible: () => {} }) as unknown as THREE.Object3D;
-
 /** Draws the station upside down through the floor, so puddles can mirror it. */
 export class FloorReflection {
   private readonly camera = new THREE.PerspectiveCamera();
@@ -54,21 +50,6 @@ export class FloorReflection {
     renderer.setRenderTarget(null);
     shadowMap.autoUpdate = true;
     this.hidden.forEach((o, i) => (o.visible = visible[i]!));
-  }
-
-  /** Prepares the shaders of `part` for being mirrored, except for what puddles never show. */
-  async compile(renderer: THREE.WebGLRenderer, part: THREE.Object3D, scene: THREE.Scene, viewer: THREE.Camera): Promise<void> {
-    const seen = new Map<THREE.Material, THREE.Object3D>();
-    const visit = (o: THREE.Object3D) => {
-      if (this.hidden.includes(o)) return;
-      if (o instanceof THREE.Mesh || o instanceof THREE.Points || o instanceof THREE.Line || o instanceof THREE.Sprite) for (const material of [o.material].flat()) seen.set(material as THREE.Material, o);
-      o.children.forEach(visit);
-    };
-    visit(part);
-    renderer.setRenderTarget(this.target);
-    const ready = renderer.compileAsync(gathered([...new Set(seen.values())]), viewer, scene);
-    renderer.setRenderTarget(null);
-    await ready;
   }
 
   dispose(): void {

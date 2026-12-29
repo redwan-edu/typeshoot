@@ -106,15 +106,36 @@ const PARS = /* glsl */ `
   uniform sampler2D uNoise;
   uniform sampler2D uPlaster;
   uniform sampler2D uReflection;
+  uniform float uMirror;
   uniform mat4 uReflectionMatrix;
   varying vec3 vWorld;
   varying vec3 vWorldFace;
+  uniform vec4 uSplash;
   #ifdef SURFACE_FLOOR
     uniform vec4 uPools[ POOLS ];
   #endif
   float puddle = 0.0;
   float blood = 0.0;
   float damp = 0.0;
+
+  // Thin blood lets the surface show through, thick blood is nearly black.
+  vec3 bloodied( vec3 under, float much ) {
+    return mix( under, mix( under * vec3( 0.42, 0.03, 0.02 ) + vec3( 0.035, 0.001, 0.001 ), vec3( 0.060, 0.0022, 0.0018 ), much ), smoothstep( 0.0, 0.5, much ) );
+  }
+
+  // Blood from one burst: rays that all point away from it, and drops that are drawn out the same way.
+  float splashed( vec2 off, float far, float reach, float facing, float lod ) {
+    float out2 = length( off );
+    vec2 way = off / max( out2, 0.02 );
+    float ray = textureLod( uNoise, way * 0.47 + 0.17, lod ).r;
+    float torn = textureLod( uNoise, way * ( 1.9 + 0.07 * out2 ), lod ).g;
+    float drop = textureLod( uNoise, way * ( 1.55 + 0.42 * out2 ), lod ).b;
+    // It does not arrive everywhere at once.
+    float near = smoothstep( 5.6, 0.9, far ) * smoothstep( 0.02, 0.4, facing ) * smoothstep( 0.0, 0.7, reach * ( 0.35 + 1.1 * ray ) - far );
+    float rays = smoothstep( 0.0, 0.10, near * ( 0.55 + 1.1 * ray ) + 0.5 * torn - 1.06 );
+    float drops = smoothstep( 0.80, 0.84, drop + 0.20 * near ) * smoothstep( 0.0, 0.16, near );
+    return max( rays * ( 0.55 + 0.45 * torn ), drops * 0.85 );
+  }
 
   vec3 bakedLight( vec2 at ) {
     vec4 stored = texture2D( lightMap, at );
@@ -144,6 +165,15 @@ const COLOUR = /* glsl */ `
   #endif
   diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.30, 0.25, 0.18 ), stain * uGrime );
   diffuseColor.rgb *= 0.86 + 0.28 * fine;
+  if ( uSplash.w > 0.0 ) {
+    vec3 off = vWorld - uSplash.xyz;
+    float far = length( off );
+    if ( far < min( uSplash.w, 6.0 ) ) {
+      vec2 on = face.y > 0.6 ? off.xz : face.x > face.z ? off.zy : off.xy;
+      blood = splashed( on, far, uSplash.w, - dot( off, normalize( vWorldFace ) ) / far, clamp( 1.3 + log2( 0.3 * distance( cameraPosition, vWorld ) + 0.6 ), 0.8, 4.5 ) );
+      diffuseColor.rgb = bloodied( diffuseColor.rgb, blood );
+    }
+  }
   #ifdef SURFACE_FLOOR
     float level = texture2D( uNoise, vWorld.xz * 0.047 + 0.31 ).r * 0.78 + texture2D( uNoise, vWorld.xz * 0.21 ).r * 0.22;
     level += smoothstep( 1.5, 5.0, abs( vWorld.x + 0.2 ) ) * -0.05;
@@ -151,7 +181,7 @@ const COLOUR = /* glsl */ `
     damp = smoothstep( 0.30, 0.55, level );
     diffuseColor.rgb *= mix( 1.0, 0.62, damp );
     diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.62, 0.64, 0.56 ), puddle );
-    float drops = 0.0;
+    float drops = 0.0, pooled = 0.0;
     for ( int i = 0; i < POOLS; i ++ ) {
       vec4 pool = uPools[ i ];
       if ( pool.z < 0.01 ) continue;
@@ -161,13 +191,13 @@ const COLOUR = /* glsl */ `
       // Rough at the edge, with fingers that follow the unevenness of the floor.
       vec2 own = vWorld.xz + pool.w;
       float ragged = away + ( texture2D( uNoise, own * 0.62 ).r - 0.5 ) * 1.25 + ( texture2D( uNoise, own * 2.3 ).g - 0.5 ) * 0.32;
-      blood = max( blood, smoothstep( 1.0, 0.86, ragged ) * ( 0.62 + 0.38 * smoothstep( 1.0, 0.45, ragged ) ) );
+      pooled = max( pooled, smoothstep( 1.0, 0.86, ragged ) * ( 0.62 + 0.38 * smoothstep( 1.0, 0.45, ragged ) ) );
       // Spatter around it.
       drops = max( drops, smoothstep( 0.71, 0.76, texture2D( uNoise, own * 2.9 ).b + 0.12 * smoothstep( 2.0, 0.8, away ) ) * smoothstep( 2.6, 1.4, away ) );
     }
-    blood = max( blood, drops * 0.8 );
-    // Thin blood lets the floor show through, thick blood is nearly black.
-    diffuseColor.rgb = mix( diffuseColor.rgb, mix( diffuseColor.rgb * vec3( 0.42, 0.03, 0.02 ) + vec3( 0.035, 0.001, 0.001 ), vec3( 0.060, 0.0022, 0.0018 ), blood ), smoothstep( 0.0, 0.5, blood ) );
+    pooled = max( pooled, drops * 0.8 );
+    diffuseColor.rgb = bloodied( diffuseColor.rgb, pooled );
+    blood = max( blood, pooled );
   #endif
   #ifdef SURFACE_WATER
     puddle = 1.0; damp = 1.0;
@@ -216,7 +246,7 @@ const MAPS = /* glsl */ `
     vec4 mirrorAt = uReflectionMatrix * vec4( vWorld, 1.0 );
     vec2 mirrorUv = mirrorAt.xy / mirrorAt.w + ( bumpWorld.xz - vWorldFace.xz ) * mix( 0.05, 0.35, puddle );
     vec3 mirrored = textureLod( uReflection, mirrorUv, mix( material.roughness * 9.0, 0.0, puddle ) ).rgb;
-    radiance = mix( radiance, mirrored, max( max( puddle, damp * 0.85 ), blood * 0.9 ) );
+    radiance = mix( radiance, mirrored, uMirror * max( max( puddle, damp * 0.85 ), blood * 0.9 ) );
   #endif
 `;
 

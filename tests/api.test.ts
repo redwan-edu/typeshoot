@@ -81,7 +81,7 @@ describe('runs', () => {
     const run = aRun({ playedAt: Date.UTC(2026, 11, 1, 12) });
     await server.player({ runs: [run] });
     const [saved] = (await server.pg.query('select * from runs')).rows as Record<string, unknown>[];
-    expect(saved).toMatchObject({ id: run.id, score: 9000, kills: 30, best_combo: 60, tier: 2, duration: 120, difficulty: 'normal', missed: { q: 3, z: 1 }, version: '0.9.0', played_at: new Date(run.playedAt) });
+    expect(saved).toMatchObject({ id: run.id, score: 9000, kills: 30, best_combo: 60, tier: 3, duration: 120, difficulty: 'normal', missed: { q: 3, z: 1 }, version: '0.9.0', played_at: new Date(run.playedAt) });
     expect(saved!.wpm).toBeCloseTo(240 / 5 / (100 / 60), 3);
     expect(saved!.accuracy).toBeCloseTo(240 / 252, 4);
   });

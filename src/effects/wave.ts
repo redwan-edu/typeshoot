@@ -12,7 +12,7 @@ const HIGH = 0.36;
 /** Where the barricade stops it. */
 const BARRICADE = -0.16;
 
-/** Water thrown up from the floor: a ring that runs outwards, breaks, and flattens. */
+/** Water or blood thrown up from the floor: a ring that runs outwards, breaks, and flattens. */
 export class Wave {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private age = Infinity;
@@ -30,10 +30,10 @@ export class Wave {
     geometry.setIndex(index);
     this.mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      uniforms: { uNoise: shared.uNoise, uLevels: shared.uLevels, uAge: { value: 0 } },
+      uniforms: { uNoise: shared.uNoise, uLevels: shared.uLevels, uAge: { value: 0 }, uRed: { value: 0 } },
       vertexShader: /* glsl */ `
         uniform sampler2D uNoise;
-        uniform float uAge;
+        uniform float uAge, uRed;
         varying vec3 vPlace;
         varying vec2 vWave;
         varying float vHigh;
@@ -43,12 +43,12 @@ export class Wave {
           float own = textureLod( uNoise, way * 0.11 + 0.3, 2.0 ).r;
           float fine = textureLod( uNoise, way * 0.42 + uAge * 0.05, 1.0 ).g;
           float ran = 1.0 - pow( 1.0 - uAge, 1.9 );
-          float front = 0.7 + ${(FAR - 0.7).toFixed(2)} * ran * ( 0.82 + 0.36 * own );
+          float front = 0.7 + ${(FAR - 0.7).toFixed(2)} * ran * ( 0.82 + 0.36 * own ) * mix( 1.0, 0.55 + 0.5 * ( fine - 0.5 ), uRed );
           float trail = 0.5 + 0.9 * uAge;
           // Steep in front and long behind, with a torn crest.
           float s = position.y;
           float rise = pow( s, 1.7 ) * smoothstep( 1.0, 0.82, s ) * 1.55;
-          float high = ${HIGH.toFixed(2)} * pow( 1.0 - uAge, 1.5 ) * ( 0.45 + 1.1 * own ) * ( 0.7 + 0.6 * fine );
+          float high = ${HIGH.toFixed(2)} * ( 1.0 - 0.35 * uRed ) * pow( 1.0 - uAge, 1.5 ) * ( 0.45 + 1.1 * own ) * ( 0.7 + 0.6 * fine );
           vHigh = rise * high;
           vec2 at = way * ( front - trail * ( 1.0 - s ) + 0.16 * rise * high );
           vWave = vec2( a, s );
@@ -59,7 +59,7 @@ export class Wave {
       fragmentShader: /* glsl */ `
         uniform sampler2D uNoise;
         uniform vec4 uLevels;
-        uniform float uAge;
+        uniform float uAge, uRed;
         varying vec3 vPlace;
         varying vec2 vWave;
         varying float vHigh;
@@ -80,8 +80,10 @@ export class Wave {
           float lamp = pow( max( 0.0, away.y ), 26.0 );
           float light = 0.25 + 0.55 * uLevels.x + 0.2 * uLevels.y;
           vec3 colour = vec3( 0.022, 0.028, 0.027 ) + vec3( 0.045, 0.054, 0.052 ) * rim + vec3( 0.34, 0.37, 0.35 ) * lamp + vec3( 0.105, 0.115, 0.11 ) * froth;
+          // Blood is nearly black where it is thick, and hardly froths.
+          colour = mix( colour, vec3( 0.013, 0.0005, 0.0004 ) + vec3( 0.016, 0.0016, 0.0014 ) * rim + vec3( 0.20, 0.13, 0.12 ) * lamp + vec3( 0.022, 0.0009, 0.0007 ) * froth, uRed );
           float there = smoothstep( 0.0, 0.35, vWave.y ) * smoothstep( 1.0, 0.9, vWave.y );
-          float solid = there * ( 0.34 + 0.32 * rim + 0.5 * froth ) * smoothstep( 1.0, 0.6, uAge ) * smoothstep( 0.0, 0.05, vHigh + 0.03 );
+          float solid = there * mix( 0.34 + 0.32 * rim + 0.5 * froth, 0.62 + 0.4 * froth, uRed ) * smoothstep( 1.0, 0.6, uAge ) * smoothstep( 0.0, 0.05, vHigh + 0.03 );
           gl_FragColor = vec4( colour * light, min( 0.94, solid ) );
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -92,8 +94,10 @@ export class Wave {
     this.mesh.renderOrder = 2;
   }
 
-  start(at: THREE.Vector3): void {
+  /** `red` for a wave of blood. */
+  start(at: THREE.Vector3, red = false): void {
     this.age = 0;
+    this.mesh.material.uniforms.uRed!.value = red ? 1 : 0;
     this.mesh.position.set(at.x, 0, at.z);
   }
 

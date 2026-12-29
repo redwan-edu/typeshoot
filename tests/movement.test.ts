@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { ATTACKS, ZOMBIES, type ZombieKind } from '../src/config/tuning';
-import type { Doing } from '../src/core/simulation';
+import { ATTACKS, BREACH, HIVE, ZOMBIES, type ZombieKind } from '../src/config/tuning';
+import { REEL_TIME, type Doing } from '../src/core/simulation';
 import { ROUTES, follow, lastsFor, type Entrance } from '../src/zombies/entrances';
 import type { Puppet, PuppetInput } from '../src/zombies/puppet';
 import { puppetOf } from './puppets';
@@ -148,7 +148,7 @@ describe('everything a zombie does', () => {
     if (floor !== null) expect(lowest).toBeGreaterThan(floor);
   }
 
-  it.each(KINDS)('%s is thrown back and gets up without a jump', (kind) => {
+  it.each(KINDS.filter((k) => k !== 'hive'))('%s is thrown back and gets up without a jump', (kind) => {
     const [flight, rise] = [0.9, ZOMBIES[kind].master ? 0.7 : 2.6];
     perform(kind, 7, (t) => {
       const time = t - 1;
@@ -183,29 +183,54 @@ describe('everything a zombie does', () => {
     perform('walker', 4, (t) => ({ x: 0, distance: Math.max(0.62, 3 - t * 1.2), facing: 0, doing: t > 2 ? { name: 'striking', time: (t - 2) % 1.05, hand: t < 3.05 ? 'l' : 'r', landed: (t - 2) % 1.05 > 0.55 } : { name: 'walking' } }), 18, -0.05);
   });
 
+  it('The Hive rolls, turns either way, staggers and rears up without a jump', () => {
+    // The way it turns when you type fast: back and forth, as quickly as it can.
+    const turned = (t: number) => (HIVE.hurry / 1.1) * (1 - Math.cos(t * 1.1));
+    perform('hive', 8, (t) => ({ x: 0, distance: 14 - t * ZOMBIES.hive.speed, facing: turned(t), doing: { name: 'walking' } }), 12, -0.08);
+    for (const [by, lasts] of [[HIVE.recoil.by, HIVE.recoil.lasts], [HIVE.shoved, REEL_TIME]] as const) {
+      perform('hive', 5, (t) => {
+        const time = t - 2;
+        const doing: Doing = time >= 0 && time < lasts ? { name: 'reeling', time, lasts, from: { x: 0, distance: 5 }, to: { x: 0, distance: 5 + by } } : { name: 'walking' };
+        return { x: 0, distance: 5 + by * (1 - (1 - Math.min(1, Math.max(0, time / lasts))) ** 2), facing: 0.3 * t, doing };
+      }, 14, -0.08);
+    }
+    perform('hive', 2 + BREACH.rears, (t) => ({ x: 0, distance: 1.55, facing: 0, doing: t > 2 ? { name: 'breaching', time: t - 2 } : { name: 'walking' } }), 14, -0.08);
+  });
+
   it('a dead head of The Hive sinks and hangs, without a jump, while the others stay up', () => {
+    const count = HIVE.turns.length;
     const heights = (dead: number | null) => {
       const puppet = puppetOf('hive', 7);
       let before: THREE.Vector3[] = [];
-      let fastest = 0;
+      let [fastest, falls] = [0, 0];
       const sum = puppet.foreheads.map(() => 0);
       for (let t = 0; t < 6; t += STEP) {
         if (dead !== null && Math.abs(t - 2) < STEP / 2) puppet.loseHead(dead);
         puppet.update({ x: 0, distance: 12 - t * ZOMBIES.hive.speed, facing: 0, eye: EYE }, STEP);
         const now = puppet.foreheads.map((f) => f.clone());
-        if (t > 0.5) now.forEach((p, i) => (fastest = Math.max(fastest, p.distanceTo(before[i]!) / STEP)));
+        if (t > 0.5) now.forEach((p, i) => {
+          const speed = p.distanceTo(before[i]!) / STEP;
+          if (i === dead) falls = Math.max(falls, speed);
+          else fastest = Math.max(fastest, speed);
+        });
         if (t > 4) now.forEach((p, i) => (sum[i]! += p.y));
         before = now;
       }
+      if (process.env.SHOW) console.log(`dead ${dead}: others ${fastest.toFixed(1)}, it falls at ${falls.toFixed(1)} m/s`);
       expect(fastest).toBeLessThan(6);
+      expect(falls).toBeLessThan(12);
       return sum.map((s) => s / (2 / STEP));
     };
     const alive = heights(null);
-    for (let dead = 0; dead < 6; dead++) {
+    expect(alive).toHaveLength(count);
+    if (process.env.SHOW) console.log(alive.map((h) => h.toFixed(2)).join(' '));
+    for (let dead = 0; dead < count; dead++) {
       const now = heights(dead);
+      if (process.env.SHOW) console.log(dead, now.map((h, i) => (alive[i]! - h).toFixed(2)).join(' '));
       now.forEach((height, i) => {
         if (i === dead) expect(alive[i]! - height, `head ${i + 1}`).toBeGreaterThan(0.08);
-        else expect(Math.abs(alive[i]! - height), `head ${i + 1} while ${dead + 1} is dead`).toBeLessThan(0.12);
+        // Where it has lost its arms, it hangs lower.
+        else expect(Math.abs(alive[i]! - height), `head ${i + 1} while ${dead + 1} is dead`).toBeLessThan(0.16);
       });
     }
   });

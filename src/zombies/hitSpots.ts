@@ -13,7 +13,7 @@ export interface HitSpot {
   readonly normal: THREE.Vector3;
   /** Index of the bone that moves it most. */
   readonly bone: number;
-  /** On The Hive: which of its heads this is. */
+  /** On The Hive: which of its bodies this is, or -1 for what holds them together. */
   readonly head: number;
 }
 
@@ -44,7 +44,7 @@ export function findHitSpots(geometry: THREE.BufferGeometry, piece: string, bone
     if (!place) continue;
     const rest = new THREE.Vector3().fromBufferAttribute(position, at);
     if (keepOff.some((f) => f.distanceTo(rest) < 0.07) || spots.some((s) => s.rest.distanceTo(rest) < 0.03)) continue;
-    spots.push({ piece, vertex: at, place, rest, normal: new THREE.Vector3().fromBufferAttribute(normal, at).normalize(), bone, head: keepOff.length > 1 ? Number(/_(\d)$/.exec(name)?.[1] ?? 1) - 1 : 0 });
+    spots.push({ piece, vertex: at, place, rest, normal: new THREE.Vector3().fromBufferAttribute(normal, at).normalize(), bone, head: keepOff.length > 1 ? (name === 'hips' ? 0 : Number(/_(\d+)$/.exec(name)?.[1] ?? 1)) - 1 : 0 });
   }
   return spots;
 }

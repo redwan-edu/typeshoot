@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
 import { Music } from '../src/audio/music';
 import { Sounds } from '../src/audio/sounds';
 import { bend } from '../src/audio/speakers';
-import { THEMES, type ThemeName } from '../src/audio/themes';
+import { BAR, LAYERS, LEAD, fileOf, levels, longOf, type LayerName, type ThemeName } from '../src/audio/score';
 import { Chorus } from '../src/audio/voices';
 import { ZOMBIES, type ZombieKind } from '../src/config/tuning';
 import { WEAPON_KINDS } from '../src/config/weapons';
@@ -52,10 +53,14 @@ describe('sounds', () => {
       for (const weapon of WEAPON_KINDS) {
         sounds.shot(weapon, Math.min(1, level), level === 1, side);
         sounds.draw(weapon);
-        for (const step of ['out', 'in'] as const) sounds.reload(weapon, step);
+        for (const step of ['release', 'out', 'in', 'back', 'forward', 'reset'] as const) sounds.reload(weapon, step);
       }
       sounds.thud(level, side);
-      for (const once of ['swipe', 'snarl', 'claw', 'pounce', 'burst', 'chain', 'canister', 'rupture', 'split', 'tear', 'cave', 'wave', 'plunge', 'taken', 'knee', 'ash'] as const) sounds[once](side);
+      sounds.levelBegins();
+      sounds.levelCleared();
+      for (const once of ['swipe', 'snarl', 'claw', 'pounce', 'burst', 'chain', 'canister', 'rupture', 'split', 'tear', 'cave', 'wave', 'plunge', 'taken', 'knee', 'ash', 'rears', 'splat', 'breach', 'erupts'] as const) sounds[once](side);
+      sounds.retch(level, side);
+      sounds.swells(0.2 + level, side);
       for (const kind of Object.keys(ZOMBIES) as ZombieKind[]) (sounds.dies(kind, side), sounds.wounded(kind, 2, side), sounds.voice(kind, side, level * 14), sounds.master(kind));
       sounds.clank(level, side);
       sounds.surge(0.5 + level, side);
@@ -63,11 +68,18 @@ describe('sounds', () => {
       sounds.lampOut(side);
       for (const kind of ['spit', 'lunge', 'swing'] as const) (sounds.warning(kind, side), sounds.land(kind, side));
     }
+    sounds.charge(Math.min(1, level));
+    sounds.shieldUp();
+    sounds.shieldHit(level - 1);
+    sounds.shieldDown();
     sounds.clatter(level);
     sounds.heartbeat(level);
     for (const strikes of [1, 2, 3, 4, 5]) sounds.strike(strikes);
     sounds.gasp(Math.min(1, level));
     sounds.lastGasp();
+    sounds.vomit(0.3 + level);
+    sounds.choke();
+    sounds.drowned();
     sounds.mob();
     for (const up of [true, false]) sounds.scope(up);
     sounds.misfire();
@@ -125,54 +137,109 @@ describe('the voices of a crowd', () => {
 });
 
 describe('music', () => {
-  const heats = [0, 0.3, 0.6, 1];
+  const themes = [...WEAPON_KINDS, 'conductor', 'hive', 'menu'] as const;
 
-  it('is something else for every gun', () => {
-    const themes = WEAPON_KINDS.map((kind) => THEMES[kind]);
-    expect(new Set(themes).size).toBe(3);
-    expect(new Set(themes.map((theme) => theme.tempo)).size).toBe(3);
+  it('is something else for every gun, over the same bed', () => {
+    for (const kind of WEAPON_KINDS) {
+      const { bed, ...others } = levels(kind, 0);
+      expect(bed).toBe(1);
+      expect(Object.entries(others).filter(([, level]) => level > 0).map(([name]) => name)).toEqual([kind]);
+    }
   });
 
-  it.each([...WEAPON_KINDS, 'conductor', 'hive'] as const)('of the %s has notes that can be played, and grows with the danger', (kind) => {
-    const theme = THEMES[kind];
-    const strength = heats.map((heat) => {
-      let sum = 0;
-      let silence = 0;
-      for (let step = 0; step < theme.steps; step++) {
-        const notes = theme.play(step, heat);
-        silence = notes.length > 0 ? 0 : silence + 1;
-        expect(silence).toBeLessThan(8);
-        for (const { gain, key = 60, long = 0.1, pan = 0 } of notes) {
-          expect(gain).toBeGreaterThan(0);
-          expect(gain).toBeLessThanOrEqual(1);
-          expect(Number.isInteger(key) && key > 20 && key < 100).toBe(true);
-          expect(long).toBeGreaterThan(0);
-          expect(Math.abs(pan)).toBeLessThanOrEqual(1);
-          sum += gain;
-        }
+  it.each(themes)('of %s grows with the danger, and never gets quieter', (theme) => {
+    const loud = [0, 0.2, 0.4, 0.6, 0.8, 1].map((heat) => levels(theme, heat));
+    for (const [i, now] of loud.entries()) {
+      for (const [name, level] of Object.entries(now) as [LayerName, number][]) {
+        expect(level).toBeGreaterThanOrEqual(i > 0 ? loud[i - 1]![name]! : 0);
+        expect(level).toBeLessThanOrEqual(1);
       }
-      return sum;
-    });
-    for (let i = 1; i < strength.length; i++) expect(strength[i]!).toBeGreaterThanOrEqual(strength[i - 1]!);
-    expect(strength[3]!).toBeGreaterThan(strength[0]! * 1.1);
+    }
+    if (theme !== 'menu') expect(loud[5]!.danger).toBeGreaterThan(0.4);
   });
 
-  it('follows what you hold, and falls silent when you die', () => {
-    const audio = context() as { currentTime: number };
-    const music = new Music(audio as unknown as BaseAudioContext, () => 0.5);
-    const play = (theme: ThemeName | null, seconds: number) => {
-      const before = started;
+  it('has a recording for every layer, long enough for its loop', () => {
+    for (const name of [...LAYERS, 'arrives'] as const) {
+      const file = readFileSync(`public${fileOf(name)}`);
+      expect(file.length, name).toBeLessThan(900_000);
+      // One MP3 frame holds 1152 samples. The first one says how many there are.
+      const info = Math.max(file.indexOf('Xing'), file.indexOf('Info'));
+      const seconds = (file.readUInt32BE(info + 8) * 1152) / 32000;
+      if (name !== 'arrives') expect(seconds, name).toBeGreaterThan(longOf(name) + 2 * LEAD);
+    }
+  });
+
+  /** Everything that was started, with the time and the place in its recording. */
+  const setUp = () => {
+    const audio = context() as unknown as { currentTime: number; createBufferSource(): Record<string, unknown> };
+    const started: { name: string; at: number; from: number; stopped: boolean }[] = [];
+    audio.createBufferSource = () => {
+      const source = {
+        buffer: null as unknown as { name: string }, connect: (to: unknown) => to, disconnect: () => {},
+        start(at: number, from = 0) { started.push(Object.assign(source, { name: source.buffer.name, at, from, stopped: false })); },
+        stop() { (source as unknown as { stopped: boolean }).stopped = true; },
+      };
+      return source;
+    };
+    const loads: string[] = [];
+    const music = new Music(audio as unknown as BaseAudioContext, undefined, async (name) => {
+      loads.push(name);
+      if (name === 'pistol') throw new Error('gone');
+      return { name } as unknown as AudioBuffer;
+    });
+    const play = (theme: ThemeName | null, seconds: number, heat = 0) => {
       for (let t = 0; t < seconds; t += 1 / 60) {
         audio.currentTime += 1 / 60;
-        music.update({ theme, heat: 0.5, muffled: theme ? 0 : 1 }, 1 / 60);
+        music.update({ theme, heat, muffled: 0 }, 1 / 60);
       }
-      return started - before;
     };
-    music.volume = 0.5;
-    expect(play(null, 1)).toBe(0);
-    for (const kind of [...WEAPON_KINDS, 'conductor', 'hive', 'menu'] as const) expect(play(kind, 4), kind).toBeGreaterThan(8);
-    play(null, 3);
-    expect(play(null, 3)).toBe(0);
+    return { music, play, started, loads, playing: () => started.filter((s) => !s.stopped).map((s) => s.name).sort() };
+  };
+
+  it('changes with what you hold, without losing the beat', async () => {
+    const { music, play, started, playing } = setUp();
+    await music.ready();
+    play('sniper', 7.3);
+    expect(playing()).toEqual(['bed', 'sniper']);
+    play('blaster', 10, 1);
+    expect(playing()).toEqual(['bed', 'blaster', 'danger', 'tension']);
+    const [bed] = started;
+    for (const { name, at, from } of started) expect((((at - bed!.at) % longOf(name as LayerName)) + LEAD - from) % BAR, name).toBeCloseTo(0, 6);
+    play('blaster', 25, 0);
+    expect(playing()).toEqual(['bed', 'blaster']);
+  });
+
+  it('ignores a weapon you only pass by', async () => {
+    const { music, play, started } = setUp();
+    await music.ready();
+    play('sniper', 3);
+    play('blaster', 0.2);
+    play('sniper', 3);
+    expect(started.map((s) => s.name)).toEqual(['bed', 'sniper']);
+  });
+
+  it('announces a master once, and falls silent when you die', async () => {
+    const { music, play, started, playing } = setUp();
+    await music.ready();
+    play('sniper', 3);
+    play('conductor', 6);
+    expect(started.filter((s) => s.name === 'arrives')).toHaveLength(1);
+    expect(started.at(-1)!.from).toBeCloseTo(LEAD, 6);
+    play(null, 4);
+    expect(playing()).toEqual(['arrives']);
+  });
+
+  it('loads what is needed first, and plays on if a recording is missing', async () => {
+    const { music, play, loads, playing } = setUp();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    play('menu', 0.1);
+    expect(loads).toEqual(['menu']);
+    await music.ready();
+    expect(loads).toEqual([...LAYERS, 'arrives']);
+    play('pistol', 5);
+    expect(playing()).toEqual(['bed']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
   });
 });
 

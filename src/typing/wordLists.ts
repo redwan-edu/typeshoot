@@ -1,7 +1,7 @@
 const words = (list: string): readonly string[] => list.trim().split(/\s+/);
 
 /**
- * The words of each tier, easiest first. Written by hand: common enough to recognise, spelled the same
+ * All words, sorted by their length. How hard they are to type decides when they come: see grades.ts. Written by hand: common enough to recognise, spelled the same
  * in British and American English, and with plenty of choice for every first letter.
  */
 export const WORDS_BY_TIER: readonly (readonly string[])[] = [

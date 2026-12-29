@@ -16,6 +16,9 @@ export interface Walker {
   facing: number;
 }
 
+/** From this far behind it, The Hive makes others step aside, in metres. */
+const MAKE_WAY = 4.5;
+
 const between = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
 
 /** How far left and right a body of this size fits at a distance. */
@@ -58,7 +61,8 @@ export function step(z: Walker, others: readonly Walker[], speed: number, player
   let aimX = z.lane + (between(playerX, -3, 3) - z.lane) * (stopAt > 0 ? 0 : pull);
 
   for (const o of others) {
-    if (o === z) continue;
+    // The Hive waits for nobody. It pushes through.
+    if (o === z || z.kind === 'hive') continue;
     const gap = z.distance - o.distance;
     const need = radius + ZOMBIES[o.kind].radius + 0.1;
     const tail = ZOMBIES[o.kind].tail ?? 0;
@@ -71,6 +75,15 @@ export function step(z: Walker, others: readonly Walker[], speed: number, player
     if (sides.length > 0) aimX = sides.reduce((a, b) => (Math.abs(b - z.x) < Math.abs(a - z.x) ? b : a));
     if (gap - tail < need + 0.12) pace = Math.min(pace, o.speed);
   }
+  // Whoever has already stopped makes way for The Hive that comes rolling from behind.
+  const hive = pace > 0 || z.kind === 'hive' ? undefined : others.find((o) => o.kind === 'hive' && o.distance > z.distance - 1 && o.distance < z.distance + MAKE_WAY);
+  if (hive) {
+    const need = radius + ZOMBIES.hive.radius + 0.15;
+    const [left, right] = roomAt(z.distance, radius);
+    const sides = [hive.x - need, hive.x + need].filter((x) => x >= left && x <= right);
+    if (Math.abs(hive.x - z.x) < need && sides.length > 0) aimX = sides.reduce((a, b) => (Math.abs(b - z.x) < Math.abs(a - z.x) ? b : a));
+    else aimX = z.x;
+  }
   for (const p of PILLARS) {
     const clear = p.halfSize + radius + 0.1;
     const ahead = z.distance - p.distance;
@@ -82,7 +95,7 @@ export function step(z: Walker, others: readonly Walker[], speed: number, player
   // Whoever has to wait behind another still steps aside, or two of them could block each other for ever.
   const aside = Math.min(SWIPE.shuffle, speed);
   const waits = z.distance > goal && pace < aside;
-  const sideways = waits ? aside : pace * 0.75;
+  const sideways = waits || hive ? aside : pace * 0.75;
   let wanted = between((aimX - z.x) * 1.5, -sideways, sideways);
   if (waits && hemmedIn(z, others, Math.sign(wanted))) wanted = 0;
   z.drift += (wanted - z.drift) * Math.min(1, dt * 4);
@@ -91,7 +104,7 @@ export function step(z: Walker, others: readonly Walker[], speed: number, player
   z.x += z.drift * dt;
   z.distance = pace > 0 ? Math.max(goal, z.distance - forwards * dt) : z.distance;
   avoidPillars(z);
-  turnAndMeasure(z, before, playerX, dt, undefined, waits ? 0.5 : 1);
+  turnAndMeasure(z, before, playerX, dt, undefined, waits || hive ? 0.5 : 1);
 }
 
 /** Keeps the direction and speed in line with how it really moved. `ahead` below 1 keeps it looking at you while it steps aside. */
