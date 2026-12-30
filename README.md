@@ -29,7 +29,9 @@
 
 **30 seconds.** Type fast. Or die.
 
-https://github.com/user-attachments/assets/fe677cb6-af6d-4156-9131-17ab60cbf151
+https://github.com/user-attachments/assets/892287ad-78c2-4c37-b313-7c2d16663e65
+
+<p align="center"><a href="https://github.com/redwan-edu/typeshoot/raw/master/media/typeshoot-trailer-30s.mp4">Download the trailer in better quality</a> (1280 × 720, 23 MB)</p>
 
 ## Screenshots
 
@@ -64,15 +66,15 @@ You can only slide left and right. The more you kill, the longer and harder the 
 
 **Type faster. Live longer.**
 
-| | |
-|---|---|
-| **Developer** | DoddleSoft |
-| **Released** | 30 December 2026 |
-| **Price** | Free |
-| **Platform** | Desktop browser |
-| **Players** | 1, with online leaderboards |
-| **Language** | English |
-| **Difficulty** | Easy, Normal, Hard |
+<table>
+<tr><td><b>Developer</b></td><td>DoddleSoft</td></tr>
+<tr><td><b>Released</b></td><td>30 December 2026</td></tr>
+<tr><td><b>Price</b></td><td>Free</td></tr>
+<tr><td><b>Platform</b></td><td>Desktop browser</td></tr>
+<tr><td><b>Players</b></td><td>1, with online leaderboards</td></tr>
+<tr><td><b>Language</b></td><td>English</td></tr>
+<tr><td><b>Difficulty</b></td><td>Easy, Normal, Hard</td></tr>
+</table>
 
 </td>
   </tr>
