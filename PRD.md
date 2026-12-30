@@ -295,7 +295,7 @@ Worn steel plates and old stencil paint, like equipment somebody saved from the 
 | Under the crosshair | Current word: typed letters dim, next letter bright. Letters that wait for the gun stay orange, with **Reloading** below them |
 | Above the ruler | A power-up, while it works |
 
-- The player number tells players with the same name apart. It gives nothing away: the transfer code can't be worked out from it.
+- The player number tells players with the same name apart. It gives nothing away about the account.
 - A forehead word never hides behind the display. It moves towards the middle instead.
 - The radar isn't a true map. The platform is long and narrow, so it shows left and right much wider than they are.
 
@@ -855,31 +855,38 @@ Slow motion never delays or drops your typing.
 
 **Goal:** your progress is safe and you can compete, without the internet ever interrupting play.
 
-### 9.1 Setup
+### 9.1 Setup [Changed]
 
 | Part | Choice |
 |---|---|
-| Database | Neon (hosted Postgres) |
-| API | Small TypeScript service on Cloudflare Workers |
+| Database | Neon (hosted Postgres), with a separate copy for trying things out |
+| Accounts | Neon Auth, built on Better Auth |
+| Game and API | One Cloudflare Worker. It hands out the game's files and answers its questions, under one address |
+| Bot protection | Cloudflare Turnstile |
 | Saving on your computer | The browser's built-in database (IndexedDB) |
-| While building **[Added]** | The same server on your own computer with its own small Postgres: `npm run server`. No account needed |
+| While building **[Added]** | The same Worker on your own computer, with the copy of the database: `npm run build`, then `npm run server` |
 
-The game never talks to the database directly. Everything goes through the API, so passwords and keys never reach the player's browser.
+The game never talks to the database or to Neon Auth directly. Everything goes through the API, so passwords for the database never reach the player's browser.
 
-### 9.2 Players
+### 9.2 Players and accounts [Changed]
 
-- No email or password. The game creates an anonymous player on first launch, and you choose a nickname.
-- The player exists only on your computer until there is something to save online. Someone who only looks around leaves no trace on the server.
-- **Transfer code [Added]:** a private code of four groups of five letters and numbers that moves your progress to another computer. The runs already played there join you.
+- **Playing needs no account.** Runs and personal bests stay in the browser.
+- **To join the leaderboards you sign in,** with Google or with email and password. The runs already played in that browser come along.
+- A new email address is confirmed with a code of six digits before the account works.
+- **Your player** shows only what is needed: nickname, account (sign out here, or on all other devices), password, and deleting the account.
+- **Forgotten password:** a code by email, then a new password. This also gives a password to somebody who only used Google so far. A new password signs you out everywhere else.
+- Signing out sends what is still waiting first, then clears the scores from that browser, so the next person starts fresh.
 - Nicknames are 3 to 16 characters and filtered for offensive words.
+- The transfer code is gone. The account does its job.
 
 ### 9.3 What is stored
 
 | Table | Contents |
 |---|---|
-| **players** | ID, nickname, hashed access key, date created |
+| **players** | ID, the account it belongs to, nickname, date created |
 | **runs** | ID, player, score, kills, WPM, accuracy, best combo, level reached, duration, difficulty, missed letters, game version, date |
 | **settings** | Player, chosen settings, last updated |
+| **neon_auth** | Accounts and sign-ins, kept by Neon Auth: email address, name and picture from Google if you used it, encrypted password |
 
 Personal bests and leaderboards are calculated from **runs**, so they can't disagree with it.
 
@@ -892,7 +899,7 @@ Personal bests and leaderboards are calculated from **runs**, so they can't disa
 5. Each run has a unique ID, so a retry never creates a duplicate.
 6. If settings differ between computers, the most recent change wins.
 
-A small icon in the menu shows **Synced**, **Waiting** or **Offline**. Nothing is uploaded during play.
+A small icon in the menu shows **Synced**, **Waiting** or **Offline**, once you are signed in. Without an account nothing is uploaded at all, and nobody ever waits for the server during play.
 
 ### 9.5 Leaderboards
 
@@ -905,9 +912,13 @@ A small icon in the menu shows **Synced**, **Waiting** or **Offline**. Nothing i
 ### 9.6 Security and privacy
 
 - The server rejects impossible results, such as a score too high for the kills or time
-- Limits on how often one player can submit
+- Limits on how often one player can submit, and stricter ones for signing in
+- **Turnstile** checks on arrival at the title that a person is here, mostly without anybody noticing. The server asks Cloudflare whether the proof is real, accepts each one only once, and remembers it for 12 hours. Without it the server answers no questions. The game itself can be played all the same, so a mistake of the check never locks anybody out
+- Signing in works with cookies that no script can read, and only from the game's own address
+- The published game tells browsers to run nothing but its own code and Turnstile
 - Backups through the database provider
-- A **Delete my data** button that removes your player, runs and settings
+- **Delete account** removes the account, nickname, runs and settings
+- A page about [what is stored](public/privacy.html)
 
 **Honest limit:** these checks stop casual cheating. No browser game can fully prevent a determined cheater.
 
@@ -915,7 +926,7 @@ A small icon in the menu shows **Synced**, **Waiting** or **Offline**. Nothing i
 
 - **Speed and accuracy are worked out on the server** from the letters typed, so nobody can simply claim them.
 - **The limits for a believable score come from the game's own rules.** A test plays 45 runs with five kinds of typists, from beginner to 260 words per minute without a mistake, and all of them have to be accepted.
-- **Limits:** 60 requests a minute from one address, and 400 runs a day for one player. Runs above that stay on the computer and are sent later.
+- **Limits:** 100 requests a minute from one address, 20 a minute for signing in and everything else about the account, and 400 runs a day for one player. Runs above that stay on the computer and are sent later.
 - **Graphics quality is not synced.** It belongs to the computer. All other settings move with you.
 - **Failed attempts repeat** after 10 seconds, then with longer and longer pauses of up to 5 minutes, and at once when the connection returns.
 - **Results from before this phase** stay as personal bests in the browser they were made in. They have no run behind them, so they can't go online.
@@ -923,27 +934,30 @@ A small icon in the menu shows **Synced**, **Waiting** or **Offline**. Nothing i
 - **The word filter** knows English only. It also catches words spelled with numbers or gaps.
 - Leaderboards are a plain table for now. The departure-board look comes in phase 10.
 
-### 9.8 Going online: needed from you
+### 9.8 Going online [Changed]
 
-You create the accounts and sign in yourself.
+| Step | Command |
+|---|---|
+| Change the tables of the copy for trying things out | `npm run migrate` |
+| Change the tables of the published game | `npm run migrate production` |
+| Publish the game | `npm run deploy` |
 
-1. Create a free account and a project at neon.com, and copy its connection string.
-2. Put it into a file called `.env` in the project folder: `DATABASE_URL=` followed by the string. Git ignores that file.
-3. Then, after you approve it, the tables are created (`npm run migrate`), the address is stored as a secret at Cloudflare, and the server is published.
+Secrets are stored at Cloudflare, never in the project. `.env.local` holds only those of the copy, and Git ignores it.
 
 ### Done when
 
-Checked with the server on your own computer:
-
 - [x] A run played offline appears online after reconnecting, exactly once
 - [x] The game is fully playable with the server switched off
-- [x] A transfer code restores progress in a different browser
+- [x] Signing in restores progress in a different browser
 - [x] Fake or impossible scores are rejected in tests
 - [x] No secret keys appear in the published game files
-
-Still open:
-
 - [ ] The same works with the real database at Neon and the server at Cloudflare
+
+Still open, needs you:
+
+- [ ] Your own Google sign-in (an OAuth client from Google). Until then Neon's shared one is used, which is meant for development
+- [ ] Your own mail service. Until then Neon's shared one sends the codes, which is slower and lands in spam more often
+- [ ] An address for questions on the privacy page
 
 ---
 
@@ -1078,7 +1092,7 @@ If you leave these alone, I'll build the default.
 | 3 | How gory is it? | Full, with a reduced setting | Reduced by default | Phase 4 |
 | 4 | Do typos cost health? | No, they reset the combo | Yes, much harsher | Phase 6 |
 | 5 | Is there an ending? | No, survive as long as you can | Final fight and escape | Phase 7 |
-| 6 | Do players need accounts? | No, nickname and transfer code | Email or Google login | Phase 9 |
+| 6 | Do players need accounts? | **Decided:** not to play. To join the leaderboards, with Google or email | | Phase 9 |
 | 7 | Final name? | TypeShoot | Your choice | Before it is published |
 
 ## C2. Main risks

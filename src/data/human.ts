@@ -2,7 +2,7 @@
 
 const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 /** Everybody may know these. The second one is Cloudflare's own for trying things out, and always says yes. */
-const SITEKEYS = { online: 'SITEKEY_COMES_HERE', here: '1x00000000000000000000AA' } as const;
+const SITEKEYS = { online: '0x4AAAAAAHJU_7n_nmUEe5wI', here: '1x00000000000000000000AA' } as const;
 
 interface Turnstile {
   render(box: HTMLElement, options: Record<string, unknown>): string;

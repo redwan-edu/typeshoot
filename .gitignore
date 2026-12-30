@@ -5,6 +5,8 @@ dist/
 .env.*
 .dev.vars*
 .wrangler/
+# Scores of the local server from before there were accounts
+server/.data/
 .DS_Store
 *.blend1
 # Rebuilt by tools/build_station.sh
