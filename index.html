@@ -6,6 +6,49 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <title>TypeShoot: the zombie shooter you play by typing</title>
     <meta name="description" content="Zombies come out of the dark, each with a word on its forehead. Type it and your gun fires, one letter per shot. Free, in your browser." />
+    <!--
+      While a new version spreads, a server can still lack the style or the program that this page asks for. Then the page loads itself again,
+      later each time, and shows nothing half finished. Browsers only run this because its hash is in public/_headers: a test compares them.
+    -->
+    <script>
+      (() => {
+        const WAITS = [1, 2, 4, 8, 15, 30, 60];
+        const KEY = 'typeshoot.missing';
+        let lost = false;
+        const say = (text) => {
+          const line = document.createElement('p');
+          line.setAttribute('role', 'status');
+          line.textContent = text;
+          line.style.cssText = 'visibility: visible; position: fixed; inset: 45% 0 auto; margin: 0; padding: 0 24px; text-align: center; font: 600 18px/1.5 system-ui, sans-serif; color: #cfc6b2';
+          document.documentElement.append(line);
+        };
+        addEventListener('error', ({ target }) => {
+          if (lost || !/^(LINK|SCRIPT)$/.test(target.tagName) || !(target.href || target.src).includes('/program/')) return;
+          lost = true;
+          document.documentElement.style.cssText = 'visibility: hidden; background: #000';
+          stop();
+          let tries = WAITS.length;
+          try {
+            tries = Number(sessionStorage.getItem(KEY));
+            sessionStorage.setItem(KEY, tries + 1);
+          } catch {}
+          if (tries < WAITS.length) {
+            setTimeout(() => location.reload(), WAITS[tries] * 1000);
+            if (WAITS[tries] > 3) say('A new version is on its way');
+            return;
+          }
+          try {
+            sessionStorage.removeItem(KEY);
+          } catch {}
+          say('The game could not load. Check your connection, then reload the page.');
+        }, true);
+        addEventListener('load', () => {
+          try {
+            if (!lost) sessionStorage.removeItem(KEY);
+          } catch {}
+        });
+      })();
+    </script>
     <!-- What other websites show when somebody shares the address. The picture needs its full address. -->
     <link rel="canonical" href="https://typeshoot.doddlesoft.workers.dev/" />
     <meta property="og:type" content="website" />

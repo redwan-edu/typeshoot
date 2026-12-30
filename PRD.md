@@ -920,7 +920,7 @@ A small icon in the menu shows **Synced**, **Waiting** or **Offline**, once you 
 - Limits on how often one player can submit, and stricter ones for signing in
 - **Turnstile guards the accounts and nothing else [Changed].** It checks that a person is here when somebody signs in, creates an account or changes a password, mostly without anybody noticing. If it wants a tick, it appears right below the button you pressed and says why, and nothing happens before you did it. Whoever only plays, or reads the leaderboards, never loads it. The server asks Cloudflare whether the proof is real, accepts each one only once, and remembers it for 12 hours
 - Signing in works with cookies that no script can read, and only from the game's own address
-- The published game tells browsers to run nothing but its own code and Turnstile
+- The published game tells browsers to run nothing but its own code and Turnstile. The few lines inside the page itself only run because their fingerprint is on that list
 - Backups through the database provider
 - **Delete account** removes the account, nickname, runs and settings
 - A page about [what is stored](public/privacy.html)
@@ -1069,6 +1069,8 @@ Measured on this computer (28 and 29 December 2026) at 1920 × 1080 with ten zom
 | Browsers | Current Chrome, Edge and Firefox | Edge. Chrome is built on the same engine. **Firefox isn't tested yet:** it isn't installed here |
 
 **Broken connections [Added]:** a file that is lost on its way is asked for again, up to three times. Only then the game says that it could not load, and offers to try again.
+
+**While a new version spreads [Added]:** for a minute or two after an update, some of Cloudflare's servers have the new files and some don't. A page that gets its style or program from the wrong one used to appear as plain text and buttons. Now it stays dark and loads itself again, after 1 second and then later each time, for up to two minutes.
 
 The start page only waits for what it shows. The guns, the other zombies, the masters and the music come in the background. If you press **Start the game** before your gun is ready, the button says so and the run begins by itself.
 
