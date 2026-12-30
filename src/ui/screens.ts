@@ -34,6 +34,8 @@ export interface ScreensOptions {
 
 /** Seconds until the first line of the results appears, between two of them, and for the score to count up. */
 const TALLY = { first: 1.5, each: 0.24, score: 0.5, counts: 0.9 } as const;
+/** The most important button of a menu. Enter presses it, unless you choose another one. */
+const MAIN = 'button:not(.quiet)';
 const capital = (word: string) => word[0]!.toUpperCase() + word.slice(1);
 const number = (value: number) => value.toLocaleString('en-US');
 
@@ -87,7 +89,7 @@ export class Screens {
 
   /** Start was pressed, but the gun isn't there yet. The game begins as soon as it is. */
   waiting(): void {
-    const start = this.root.querySelector<HTMLButtonElement>('.menu button');
+    const start = this.root.querySelector<HTMLButtonElement>(`.menu ${MAIN}`);
     if (!start || this.pageOpen) return;
     start.textContent = 'Loading your gun';
     start.setAttribute('aria-busy', 'true');
@@ -119,7 +121,7 @@ export class Screens {
     if (state === 'title') {
       this.add('em', 'Shoot', this.add('h1', 'Type'));
       this.add('div').className = 'tape';
-      this.menu('Start', true);
+      this.menu('Start the game', true);
       this.keys();
     } else if (state === 'paused') {
       this.add('h1', 'Paused');
@@ -208,10 +210,11 @@ export class Screens {
     return button;
   }
 
-  /** A list with the most important button on top. One of them is always chosen: with the arrow keys, the wheel or the mouse. */
+  /** A list whose most important button is chosen from the start. On the title, how to play comes before it. One of them is always chosen: with the arrow keys, the wheel or the mouse. */
   private menu(first: string, all: boolean, root = this.root, share = ''): HTMLElement {
     const list = this.add('div', '', root);
     list.className = 'menu';
+    if (this.root.dataset.screen === 'title') this.link('How to play', () => this.options.onTeach(), list);
     const button = this.button(first);
     list.append(button);
     if (share) this.shareButton(share, list);
@@ -240,8 +243,8 @@ export class Screens {
     const buttons = [...this.root.querySelectorAll<HTMLButtonElement>('.menu button')];
     if (buttons.length === 0) return;
     const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    // With nothing chosen, the first line looks as if it were.
-    buttons[(Math.max(0, at) + step + buttons.length) % buttons.length]!.focus();
+    // With nothing chosen, the main line looks as if it were.
+    buttons[((at < 0 ? buttons.findIndex((one) => one.matches(MAIN)) : at) + step + buttons.length) % buttons.length]!.focus();
     this.options.sound((s) => s.menu(false));
   }
 
@@ -282,16 +285,17 @@ export class Screens {
     row.querySelector('button')!.focus();
   }
 
+  private link(text: string, open: () => void, row: HTMLElement): void {
+    const button = this.add('button', text, row);
+    button.className = 'quiet';
+    button.addEventListener('click', open);
+  }
+
   /** While a run is waiting, only the settings can be opened. */
   private links(all: boolean, row: HTMLElement): void {
-    const link = (text: string, open: () => void) => {
-      const button = this.add('button', text, row);
-      button.className = 'quiet';
-      button.addEventListener('click', open);
-    };
+    const link = (text: string, open: () => void) => this.link(text, open, row);
     const { online, settings } = this.options;
     const { screen } = this.root.dataset;
-    if (screen === 'title') link('How to play', () => this.options.onTeach());
     if (all) {
       link('Leaderboards', () => showLeaderboard(this.openPage('Leaderboards'), online.sync, settings.difficulty, () => this.openPlayer(), this.still, () => this.options.sound((s) => s.board())));
       link(screen === 'results' && !online.sync.account ? 'Join the leaderboard' : 'Your player', () => this.openPlayer());

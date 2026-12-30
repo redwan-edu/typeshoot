@@ -26,7 +26,7 @@ You can only slide left and right. The more you kill, the longer and harder the 
 
 ## A2. One run, start to finish
 
-1. Click **Start**. The lights flicker and the first zombie steps out of the tunnel. The very first time, the station teaches you the game before that (10.2).
+1. Click **Start the game**. The lights flicker and the first zombie steps out of the tunnel. The very first time, the station teaches you the game before that (10.2).
 2. Type the first letter of a visible word. The gun locks onto that zombie.
 3. Each correct letter fires a shot and takes that letter away.
 4. The final letter kills it. Pick the next target.
@@ -984,7 +984,7 @@ The style was built together with the display in 3.5: old stencil paint, scratch
 | Screen | Design |
 |---|---|
 | Loading | A ride through a dark tunnel towards a light, with a line that shows how far it is. The ride keeps its own steady pace, however unevenly the game loads |
-| Title | The live station, with zombies shifting in the fog. The name on one line at the top, the options at the bottom left, and what each key does in one line each down the right side |
+| Title | The live station, with zombies shifting in the fog. The name on one line at the top, the options at the bottom left, and what each key does in one line each down the right side. **How to play** comes first, then **Start the game**, which is already chosen, so Enter starts |
 | Introduction | Played in the station itself, see below **[Added]** |
 | Pause | Frozen, blurred scene, with all the keys down the right side. **Resume**, **Settings** and **Main menu** |
 | Settings | In the middle, two columns, with instant preview: the station stays in view and every change shows at once |
@@ -1070,7 +1070,7 @@ Measured on this computer (28 and 29 December 2026) at 1920 × 1080 with ten zom
 
 **Broken connections [Added]:** a file that is lost on its way is asked for again, up to three times. Only then the game says that it could not load, and offers to try again.
 
-The start page only waits for what it shows. The guns, the other zombies, the masters and the music come in the background. If you press Start before your gun is ready, the button says so and the run begins by itself.
+The start page only waits for what it shows. The guns, the other zombies, the masters and the music come in the background. If you press **Start the game** before your gun is ready, the button says so and the run begins by itself.
 
 ### 10.6 Final testing and release
 
