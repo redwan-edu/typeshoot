@@ -2,9 +2,8 @@ import type { Run } from './protocol';
 
 /** Who you are in this browser, and what the server hasn't heard yet. */
 export interface Me {
-  key: string;
-  /** The server knows this player. */
-  online: boolean;
+  /** The account you are signed in with. Nobody needs one to play. */
+  account: { id: string; email: string } | null;
   nickname: string | null;
   nicknameWaiting: boolean;
   /** The last nickname was not allowed. */
@@ -93,9 +92,11 @@ class BrowserStorage implements Storage {
 
 export async function openStorage(): Promise<Storage> {
   try {
-    const request = indexedDB.open('typeshoot', 1);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('runs', { keyPath: 'id' });
+    const request = indexedDB.open('typeshoot', 2);
+    request.onupgradeneeded = ({ oldVersion }) => {
+      if (oldVersion < 1) request.result.createObjectStore('runs', { keyPath: 'id' });
+      // Before there were accounts, something else was kept here.
+      else request.result.deleteObjectStore('me');
       request.result.createObjectStore('me');
     };
     const db = await answer(request);

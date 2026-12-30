@@ -5,7 +5,7 @@ import { acceptNickname } from '../server/names';
 import { DIFFICULTIES } from '../src/config/tuning';
 import { Simulation } from '../src/core/simulation';
 import { takeDown } from '../src/data/record';
-import { asCode, fromCode, isKey, newKey, tidyNickname } from '../src/data/protocol';
+import { tidyNickname } from '../src/data/protocol';
 import { Bot, STEP, seeded, type Skill } from './bot';
 import { aRun } from './server';
 
@@ -95,22 +95,4 @@ describe('nicknames', () => {
   it.each(['Redwan', 'Bob', 'রেদওয়ান', 'Łukasz_99', 'Ana Maria', 'Nazir', 'Scunthorpe', 'Miss Hit', 'J. Doe'])('%s is fine', (name) => expect(acceptNickname(name)).toBe(name));
   it.each(['ab', 'x'.repeat(17), '12345', '<script>', 'a\u202Ebcd', 'fuck you', 'sh1thead', 'f_u_c_k', 'nazi', 'Hitler88', '   '])('%s is not', (name) => expect(acceptNickname(name)).toBeNull());
   it('loses needless spaces', () => expect(tidyNickname('  Red   wan ')).toBe('Red wan'));
-});
-
-describe('transfer codes', () => {
-  it('can be written down and typed in again', () => {
-    for (let i = 0; i < 200; i++) {
-      const key = newKey();
-      expect(isKey(key)).toBe(true);
-      expect(asCode(key)).toMatch(/^(\w{5}-){3}\w{5}$/);
-      expect(fromCode(` ${asCode(key).toLowerCase().replaceAll('-', ' ')} `)).toBe(key);
-      expect(fromCode(asCode(key).replaceAll('0', 'O').replaceAll('1', 'l'))).toBe(key);
-    }
-    expect(new Set(Array.from({ length: 500 }, newKey)).size).toBe(500);
-  });
-  it('are refused when something is missing', () => {
-    expect(fromCode('')).toBeNull();
-    expect(fromCode(asCode(newKey()).slice(0, -1))).toBeNull();
-    expect(fromCode('UUUUU-UUUUU-UUUUU-UUUUU')).toBeNull();
-  });
 });

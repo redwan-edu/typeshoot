@@ -1,12 +1,21 @@
-// The server of TypeShoot on Cloudflare Workers.
+// TypeShoot on Cloudflare: the files of the game, and its server under /api.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "typeshoot",
   "main": "server/worker.ts",
   "compatibility_date": "2026-12-17",
-  // The address of the database holds its password. It is never written here: `wrangler secret put DATABASE_URL` stores it.
-  "secrets": { "required": ["DATABASE_URL"] },
-  // Requests from one internet address in a minute.
-  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
+  "workers_dev": true,
+  "preview_urls": false,
+  // Made by `npm run build`. Cloudflare sends these itself, without starting the server.
+  "assets": { "directory": "./dist", "run_worker_first": ["/api/*"] },
+  // Next to the database, because one request asks it several times.
+  "placement": { "region": "aws:us-east-2" },
+  // Never written here. On your own computer they are in .env.local, online `wrangler secret put` stores them.
+  "secrets": { "required": ["DATABASE_URL", "NEON_AUTH_BASE_URL", "COOKIE_SECRET", "TURNSTILE_SECRET", "TURNSTILE_HOSTNAMES"] },
+  // Requests from one internet address in a minute. Signing in gets its own, smaller number.
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 100, "period": 60 } },
+    { "name": "ACCOUNT_LIMIT", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
+  ],
   "observability": { "enabled": true, "logs": { "enabled": true }, "traces": { "enabled": true, "head_sampling_rate": 0.05 } }
 }

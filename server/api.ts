@@ -1,9 +1,10 @@
 /**
- * Everything the server can do. It only knows web standards and a database, so the same code runs on Cloudflare,
+ * Everything the server can do. It only knows web standards, a database and a door, so the same code runs on Cloudflare,
  * on your own computer and in the tests.
  */
 import { DIFFICULTIES } from '../src/config/tuning';
-import { BATCH, PERIODS, PLACES, isKey, type Bests, type DatedSettings, type Entry, type SyncReply, type SyncRequest } from '../src/data/protocol';
+import { BATCH, PERIODS, PLACES, type Bests, type DatedSettings, type Entry, type SyncReply, type SyncRequest } from '../src/data/protocol';
+import { ACCOUNT_PATHS, type Door, type User } from './door';
 import { acceptNickname } from './names';
 import { reachedBy } from '../src/config/levels';
 import { impossible, readRun } from './rules';
@@ -15,12 +16,14 @@ export type Database = (...queries: Query[]) => Promise<Row[][]>;
 
 export interface Services {
   db: Database;
-  /** False if `who` has asked for too much lately. */
-  allow(who: string): Promise<boolean>;
+  door: Door;
+  /** False if `who` has asked for too much lately. Signing in is limited much more than everything else. */
+  allow(who: string, what: 'anything' | 'account'): Promise<boolean>;
 }
 
 const MAX_BODY = 64 * 1024;
 const MAX_SETTINGS = 2000;
+const MAX_ACCOUNT = 4 * 1024;
 /** Runs one player can send in a day. */
 export const RUNS_PER_DAY = 400;
 
@@ -32,15 +35,34 @@ class Refusal extends Error {
 
 export async function handle(request: Request, services: Services): Promise<Response> {
   const url = new URL(request.url);
+  const { db, door, allow } = services;
   try {
-    if (url.pathname === '/api/hello' && request.method === 'GET') return new Response(null, { status: 204 });
-    if (!(await services.allow(request.headers.get('cf-connecting-ip') ?? 'local'))) throw new Refusal(429, 'Too many requests');
-    if (url.pathname === '/api/sync' && request.method === 'POST') return reply(await sync(request, services.db));
-    if (url.pathname === '/api/leaderboard' && request.method === 'GET') return reply(await leaderboard(url.searchParams, request, services.db));
-    if (url.pathname === '/api/player' && request.method === 'DELETE') {
-      // Runs and settings go with the player.
-      await services.db(['delete from players where key_hash = $1', [await fingerprint(keyOf(request))]]);
-      return new Response(null, { status: 204 });
+    const who = request.headers.get('cf-connecting-ip') ?? 'local';
+    if (!(await allow(who, 'anything'))) throw new Refusal(429, 'Too many requests');
+    // Other websites can make a browser send something here, with your cookies. They can't hide where it came from.
+    if (request.method !== 'GET' && request.headers.get('origin') !== url.origin) throw new Refusal(403, 'Sent from somewhere else');
+    const asked = `${request.method} ${url.pathname}`;
+    if (asked === 'POST /api/human') return await door.admit(request);
+    if (asked === 'GET /api/welcome') return await door.welcome(request);
+    if (url.pathname.startsWith('/api/auth/')) return await account(request, url.pathname.slice('/api/auth/'.length), who, services);
+    if (asked === 'POST /api/sync') {
+      const { user, cookies } = await door.whoIs(request, false);
+      return reply(await sync(request, user, db), 200, cookies);
+    }
+    if (asked === 'GET /api/leaderboard') {
+      await human(request, door);
+      const { user, cookies } = await door.whoIs(request, false);
+      return reply(await leaderboard(url.searchParams, user, db), 200, cookies);
+    }
+    if (asked === 'DELETE /api/player') {
+      const { user } = await door.whoIs(request, true);
+      if (!user) throw new Refusal(401, 'Not signed in');
+      // Neon Auth keeps its accounts in this database. The player, runs, settings and sessions go with the account.
+      await db(
+        ['delete from neon_auth."user" where id = $1', [user.id]],
+        [`delete from neon_auth.verification where right(identifier, length($1) + 5) = '-otp-' || $1`, [user.email]],
+      );
+      return reply({ deleted: true }, 200, door.farewell);
     }
     throw new Refusal(404, 'Not found');
   } catch (error) {
@@ -50,20 +72,30 @@ export async function handle(request: Request, services: Services): Promise<Resp
   }
 }
 
-function reply(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+/** The game sees this answer, lets Turnstile look again and repeats its question. */
+async function human(request: Request, door: Door): Promise<string> {
+  const pass = await door.passOf(request);
+  if (!pass) throw new Refusal(403, 'human');
+  return pass;
 }
 
-function keyOf(request: Request): string {
-  const key = /^Bearer (\w+)$/.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
-  if (!isKey(key)) throw new Refusal(401, 'Unknown player');
-  return key;
+async function account(request: Request, path: string, who: string, { door, allow }: Services): Promise<Response> {
+  if (!Object.hasOwn(ACCOUNT_PATHS, path) || ACCOUNT_PATHS[path] !== request.method) throw new Refusal(404, 'Not found');
+  if (request.method === 'POST' && path !== 'sign-out') {
+    const pass = await human(request, door);
+    // One pass is of no use to many computers, nor many passes to one.
+    if (!(await allow(who, 'account')) || !(await allow(pass, 'account'))) throw new Refusal(429, 'Too many requests');
+  }
+  if (Number(request.headers.get('content-length') ?? 0) > MAX_ACCOUNT) throw new Refusal(413, 'Too large');
+  const answer = await door.account(request, path);
+  answer.headers.set('cache-control', 'no-store');
+  return answer;
 }
 
-/** The database only keeps this, so nobody who reads it can play as you. */
-async function fingerprint(key: string): Promise<string> {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
-  return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+function reply(body: unknown, status = 200, cookies: readonly string[] = []): Response {
+  const answer = Response.json(body, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+  for (const cookie of cookies) answer.headers.append('set-cookie', cookie);
+  return answer;
 }
 
 async function readBody(request: Request): Promise<SyncRequest> {
@@ -79,25 +111,20 @@ async function readBody(request: Request): Promise<SyncRequest> {
   return body;
 }
 
-async function sync(request: Request, db: Database): Promise<SyncReply> {
-  const hash = await fingerprint(keyOf(request));
-  const { create, nickname, settings, runs = [], joining } = await readBody(request);
+async function sync(request: Request, user: User | null, db: Database): Promise<SyncReply> {
+  if (!user) throw new Refusal(401, 'Not signed in');
+  const { player: meant, nickname, settings, runs = [] } = await readBody(request);
   if (!Array.isArray(runs) || runs.length > BATCH) throw new Refusal(400, 'Too many runs');
+  // Another tab has signed in as somebody else. What this one sends belongs to the one before.
+  if (meant !== undefined && meant !== user.id) throw new Refusal(409, 'Somebody else is signed in');
 
-  const find: Query = ['select id from players where key_hash = $1', [hash]];
-  const found = create === true ? (await db(['insert into players (key_hash) values ($1) on conflict (key_hash) do nothing', [hash]], find))[1]! : (await db(find))[0]!;
-  const player = found[0]?.id;
-  if (!player) throw new Refusal(401, 'Unknown player');
-
-  if (typeof joining === 'string' && isKey(joining)) {
-    const old = await fingerprint(joining);
-    if (old !== hash) {
-      await db(
-        ['update runs set player_id = $1 where player_id = (select id from players where key_hash = $2)', [player, old]],
-        ['delete from players where key_hash = $1', [old]],
-      );
-    }
-  }
+  // The first time, the player is made. An account that was deleted a moment ago gets none.
+  const [, found] = await db(
+    ['insert into players (user_id) select id from neon_auth."user" where id = $1 on conflict (user_id) do nothing', [user.id]],
+    ['select id from players where user_id = $1', [user.id]],
+  );
+  const player = found![0]?.id;
+  if (!player) throw new Refusal(401, 'Not signed in');
 
   const changes: Query[] = [];
   const refused: Record<string, string> = {};
@@ -150,6 +177,7 @@ async function sync(request: Request, db: Database): Promise<SyncReply> {
   );
   const [[owner], [saved], bests] = answers.slice(-3) as [Row[], Row[], Row[]];
   return {
+    user,
     nickname: (owner?.nickname as string | undefined) ?? null,
     nicknameRefused: nickname !== undefined && name === null,
     settings: saved ? ({ chosen: saved.chosen, at: Math.round(saved.at as number) } as DatedSettings) : null,
@@ -166,24 +194,23 @@ function areSettings(sent: unknown): sent is DatedSettings {
   return Object.values(chosen).every((value) => ['string', 'number', 'boolean'].includes(typeof value)) && JSON.stringify(chosen).length <= MAX_SETTINGS;
 }
 
-async function leaderboard(wanted: URLSearchParams, request: Request, db: Database): Promise<Entry[]> {
+async function leaderboard(wanted: URLSearchParams, user: User | null, db: Database): Promise<Entry[]> {
   const difficulty = DIFFICULTIES.find((name) => name === wanted.get('difficulty'));
   const period = PERIODS.find((name) => name === wanted.get('period'));
   if (!difficulty || !period) throw new Refusal(400, 'Unknown leaderboard');
-  const me = request.headers.has('authorization') ? await fingerprint(keyOf(request)) : '';
   // One entry each: the best run. Nobody appears without a nickname, except you to yourself.
   const [entries] = await db([
     `with best as (
-       select distinct on (runs.player_id) players.nickname, players.key_hash = $2 as you, score, kills, wpm, accuracy, played_at
+       select distinct on (runs.player_id) players.nickname, coalesce(players.user_id = $2, false) as you, score, kills, wpm, accuracy, played_at
        from runs join players on players.id = runs.player_id
-       where difficulty = $1 and (players.nickname is not null or players.key_hash = $2)
+       where difficulty = $1 and (players.nickname is not null or players.user_id = $2)
          and ($3 = 'all' or played_at >= date_trunc('week', now(), 'UTC'))
        order by runs.player_id, score desc, played_at
      ), placed as (
        select row_number() over (order by score desc, played_at, nickname)::int as place, * from best
      )
      select place, nickname, score, kills, wpm, accuracy, you from placed where place <= $4 or you order by place`,
-    [difficulty, me, period, PLACES],
+    [difficulty, user?.id ?? null, period, PLACES],
   ]);
   return entries as unknown as Entry[];
 }

@@ -1,12 +1,14 @@
 import type { Difficulty } from '../config/tuning';
-import { BATCH, asCode, fromCode, newKey, tagOf, tidyNickname, type Bests, type Entry, type Period, type Run, type SyncReply, type SyncRequest } from './protocol';
+import { troubleOf, type Trouble } from './account';
+import { BATCH, tagOf, tidyNickname, type Bests, type Entry, type Period, type Run, type SyncReply, type SyncRequest } from './protocol';
+import { Failed, type Ask } from './server';
 import type { Me, Storage } from './storage';
 
 export type Status = 'synced' | 'waiting' | 'offline';
 
 export interface Surroundings {
   storage: Storage;
-  fetch(address: string, options: RequestInit): Promise<Response>;
+  ask: Ask;
   /** The settings as they are now, without those that belong to this computer. */
   readSettings(): Record<string, unknown>;
   /** Newer settings came from another computer. */
@@ -19,28 +21,22 @@ export interface Surroundings {
 const RETRY = { first: 10, most: 300, busy: 60 } as const;
 /** A slider changes the settings many times a second. They are sent once it rests, in seconds. */
 const SETTLE = 1.5;
-const PATIENCE = 12_000;
 
-class Failed extends Error {
-  /** 0 when there was no answer at all. */
-  constructor(readonly status: number) {
-    super(`Server said ${status}`);
-  }
-}
-
-const newcomer = (): Me => ({ key: newKey(), online: false, nickname: null, nicknameWaiting: false, nicknameRefused: false, settingsAt: 0, settingsWaiting: false });
+const nobody = (): Me => ({ account: null, nickname: null, nicknameWaiting: false, nicknameRefused: false, settingsAt: 0, settingsWaiting: false });
 
 /**
  * Brings this browser and the server to the same state, in the background. Everything is saved here first, so the
- * game never waits for the server and nothing is lost without it.
+ * game never waits for the server and nothing is lost without it. Without an account nothing is sent at all.
  */
 export class Sync {
   /** Called whenever the status or anything about the player changes. */
   onChange = () => {};
-  private me = newcomer();
+  private me = nobody();
   /** Tells you apart from others with the same nickname. */
   tag = '';
-  private taggedKey = '';
+  private tagged: string | null = null;
+  /** Finished runs that only this computer knows. */
+  runs = 0;
   private pending = 0;
   private failed = false;
   private held = false;
@@ -65,12 +61,12 @@ export class Sync {
   get nicknameRefused(): boolean {
     return this.me.nicknameRefused;
   }
-  /** Moves your progress to another browser. */
-  get code(): string {
-    return asCode(this.me.key);
+  /** Null while you play without an account. */
+  get account(): Me['account'] {
+    return this.me.account;
   }
 
-  /** `customised`: this browser has settings from before it had a player. */
+  /** `customised`: this browser has settings from an earlier visit. */
   async start(customised = false): Promise<void> {
     const known = await this.around.storage.load();
     if (known) this.me = known;
@@ -111,10 +107,8 @@ export class Sync {
       look ||= this.failed;
       try {
         await this.refresh();
-        while (!this.held && (this.pending > 0 || look)) {
-          // Somebody who only looks around leaves no trace.
-          if (this.pending === 0 && !this.me.online) await this.ask('GET', '/api/hello', null);
-          else await this.exchange();
+        while (!this.held && this.me.account && (this.pending > 0 || look)) {
+          await this.exchange(this.me.account.id, await this.around.storage.waiting(BATCH));
           look = false;
         }
         if (!this.held) this.worked();
@@ -124,64 +118,72 @@ export class Sync {
     });
   }
 
-  async setNickname(text: string): Promise<'saved' | 'unusable' | 'refused' | 'later'> {
+  async setNickname(text: string): Promise<'saved' | 'unusable' | 'refused' | 'later' | 'out'> {
     const nickname = tidyNickname(text);
     if (!nickname) return 'unusable';
     if (nickname === this.me.nickname && !this.me.nicknameWaiting) return 'saved';
     Object.assign(this.me, { nickname, nicknameWaiting: true, nicknameRefused: false });
     await this.save();
     await this.sync();
+    if (!this.me.account) return 'out';
     return this.me.nicknameRefused ? 'refused' : this.me.nicknameWaiting ? 'later' : 'saved';
   }
 
-  /** Becomes the player this code belongs to. The runs of this browser join that player. */
-  restore(code: string): Promise<'done' | 'incomplete' | 'same' | 'unknown' | 'offline'> {
+  /** The server has just signed you in. Fetches what your account has, and sends the runs of this browser there. */
+  arrive(): Promise<boolean> {
     return this.inTurn(async () => {
-      const key = fromCode(code);
-      if (!key) return 'incomplete';
       await this.refresh();
-      if (key === this.me.key) return 'same';
-      let reply: SyncReply;
+      const { settingsAt, settingsWaiting } = this.me;
+      this.me = { ...nobody(), settingsAt, settingsWaiting };
       try {
-        reply = await this.send(key, this.me.online ? { joining: this.me.key } : {});
-      } catch (error) {
-        return error instanceof Failed && error.status === 401 ? 'unknown' : 'offline';
+        await this.exchange();
+      } catch {
+        return false;
       }
-      const { nickname } = this.me;
-      this.me = { ...newcomer(), key, online: true, nickname: reply.nickname ?? nickname, nicknameWaiting: reply.nickname === null && nickname !== null, settingsAt: reply.settings?.at ?? 0 };
-      if (reply.settings) this.around.applySettings(reply.settings.chosen);
-      this.around.mergeBests(reply.bests);
-      await this.save();
-      setTimeout(() => void this.sync());
-      return 'done';
+      this.worked();
+      void this.sync();
+      return this.me.account !== null;
     });
   }
 
-  /** Removes everything the server and this browser know about you, except the settings of the game. */
-  forget(): Promise<'done' | 'offline'> {
+  /** Signs out of this browser. Whatever the server hasn't heard yet goes there first. */
+  leave(): Promise<'done' | Trouble> {
+    return this.end(async () => {
+      while (this.pending > 0 && this.me.account) await this.exchange(this.me.account.id, await this.around.storage.waiting(BATCH));
+      await this.around.ask('POST', '/api/auth/sign-out', {});
+    });
+  }
+
+  /** Deletes the account, and everything the server and this browser know about you, except the settings of the game. */
+  forget(): Promise<'done' | Trouble> {
+    return this.end(async () => {
+      await this.around.ask('DELETE', '/api/player');
+      await this.around.storage.clear();
+    });
+  }
+
+  private end(how: () => Promise<void>): Promise<'done' | Trouble> {
     return this.inTurn(async () => {
       await this.refresh();
       try {
-        if (this.me.online) await this.ask('DELETE', '/api/player', this.me.key);
-      } catch {
-        return 'offline';
+        await how();
+      } catch (error) {
+        return troubleOf(error);
       }
-      await this.around.storage.clear();
+      // On a computer that others use too, nothing of you stays behind.
       this.around.clearBests();
-      this.me = newcomer();
+      this.me = nobody();
       await this.save();
       this.worked();
       return 'done';
     });
   }
 
-  /** Null when the server can't be reached. */
-  async leaderboard(difficulty: Difficulty, period: Period): Promise<Entry[] | null> {
+  async leaderboard(difficulty: Difficulty, period: Period): Promise<Entry[] | Trouble> {
     try {
-      const answer = await this.ask('GET', `/api/leaderboard?difficulty=${difficulty}&period=${period}`, this.me.online ? this.me.key : null);
-      return (await answer.json()) as Entry[];
-    } catch {
-      return null;
+      return (await (await this.around.ask('GET', `/api/leaderboard?difficulty=${difficulty}&period=${period}`)).json()) as Entry[];
+    } catch (error) {
+      return troubleOf(error);
     }
   }
 
@@ -193,29 +195,29 @@ export class Sync {
     return turn;
   }
 
-  private async exchange(): Promise<void> {
+  /** `player` is who this browser believes to be signed in. Left out right after signing in. */
+  private async exchange(player?: string, runs: readonly Run[] = []): Promise<void> {
     const { me } = this;
     const { storage } = this.around;
-    const runs = await storage.waiting(BATCH);
     const { nickname, settingsAt } = me;
     const body: SyncRequest = {
-      ...(!me.online && { create: true }),
+      ...(player !== undefined && { player }),
       ...(me.nicknameWaiting && nickname !== null && { nickname }),
       ...(me.settingsWaiting && { settings: { chosen: this.around.readSettings(), at: settingsAt } }),
-      ...(runs.length > 0 && { runs }),
+      ...(runs.length > 0 && { runs: [...runs] }),
     };
     let reply: SyncReply;
     try {
-      reply = await this.send(me.key, body);
+      reply = (await (await this.around.ask('POST', '/api/sync', body)).json()) as SyncReply;
     } catch (error) {
-      if (!(error instanceof Failed && error.status === 401 && me.online)) throw error;
-      // Deleted from another computer. What you do here from now on belongs to somebody new.
-      this.me = newcomer();
+      if (!(error instanceof Failed && (error.status === 401 || error.status === 409) && player !== undefined)) throw error;
+      // Signed out from another computer, deleted, or away for too long. Your runs wait here until you sign in again.
+      this.me = { ...nobody(), settingsAt, settingsWaiting: me.settingsWaiting };
       await this.save();
       return;
     }
     await storage.remove(runs.map(({ id }) => id));
-    me.online = true;
+    me.account = reply.user;
     // You may have changed something while the server was answering. That goes with the next round.
     if (me.nickname === nickname) Object.assign(me, { nickname: reply.nickname, nicknameWaiting: false, nicknameRefused: reply.nicknameRefused || (me.nicknameRefused && reply.nickname === null) });
     if (me.settingsAt === settingsAt) {
@@ -229,30 +231,10 @@ export class Sync {
     await this.save();
   }
 
-  private async send(key: string, body: SyncRequest): Promise<SyncReply> {
-    return (await (await this.ask('POST', '/api/sync', key, body)).json()) as SyncReply;
-  }
-
-  private async ask(method: string, address: string, key: string | null, body?: unknown): Promise<Response> {
-    let answer: Response;
-    try {
-      answer = await this.around.fetch(address, {
-        method,
-        headers: { ...(key && { authorization: `Bearer ${key}` }), ...(body !== undefined && { 'content-type': 'application/json' }) },
-        ...(body !== undefined && { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(PATIENCE),
-      });
-    } catch {
-      throw new Failed(0);
-    }
-    if (!answer.ok) throw new Failed(answer.status);
-    return answer;
-  }
-
-  /** Another tab may have become somebody else. */
+  /** Another tab may have signed in or out. */
   private async refresh(): Promise<void> {
     const saved = await this.around.storage.load();
-    if (saved && saved.key !== this.me.key) this.me = saved;
+    if (saved && saved.account?.id !== this.me.account?.id) this.me = saved;
     await this.count();
   }
 
@@ -262,12 +244,14 @@ export class Sync {
   }
 
   private async count(): Promise<void> {
-    const { key, nicknameWaiting, settingsWaiting } = this.me;
-    if (this.taggedKey !== key) {
-      this.taggedKey = key;
-      this.tag = await tagOf(key);
+    const { account, nicknameWaiting, settingsWaiting } = this.me;
+    const id = account?.id ?? null;
+    if (this.tagged !== id) {
+      this.tagged = id;
+      this.tag = id === null ? '' : await tagOf(id);
     }
-    this.pending = (await this.around.storage.waiting()).length + Number(nicknameWaiting) + Number(settingsWaiting);
+    this.runs = (await this.around.storage.waiting()).length;
+    this.pending = this.runs + Number(nicknameWaiting) + Number(settingsWaiting);
     this.onChange();
   }
 

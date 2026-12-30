@@ -3,7 +3,10 @@ import { hasSettings, loadSettings, rememberWarning, saveSettings, tidy, wasWarn
 import { DEATH } from './config/tuning';
 import { Simulation } from './core/simulation';
 import { StateMachine } from './core/state';
+import { Account } from './data/account';
+import { Human } from './data/human';
 import { takeDown } from './data/record';
+import { talkTo } from './data/server';
 import { openStorage } from './data/storage';
 import { Sync } from './data/sync';
 import { clearBests, mergeBests, recordScore } from './score/bestScore';
@@ -41,9 +44,11 @@ view.onComplete = () => {
 view.onQuality = (quality, tooMuch) => rememberQuality(chip, quality, tooMuch);
 const hud = new Hud();
 let filled = settings.fullScreen;
+const human = new Human(document.getElementById('human')!);
+const ask = talkTo((address, options) => fetch(address, options), () => human.prove());
 const sync = new Sync({
   storage: await openStorage(),
-  fetch: (address, options) => fetch(address, options),
+  ask,
   // The graphics quality belongs to this computer, not to you.
   readSettings: () => ({ ...settings, quality: undefined }),
   applySettings: (chosen) => {
@@ -61,7 +66,8 @@ sync.onChange = () => {
 };
 addEventListener('online', () => void sync.sync(true));
 const screens = new Screens({
-  settings, sync,
+  settings,
+  online: { sync, account: new Account(ask) },
   onContinue: proceed,
   onSettings: (key) => {
     if (settings.fullScreen !== filled) {
@@ -249,12 +255,24 @@ function frame(now: number): void {
   view.words.panels = hud.panels;
 }
 
+/** Google sends you back to the address /?player, or to /?player=failed. */
+const returned = new URLSearchParams(location.search).get('player');
+if (returned !== null) history.replaceState(null, '', '/');
+
+async function backFromGoogle(worked: boolean): Promise<void> {
+  const arrived = worked && (await sync.arrive());
+  if (machine.current !== 'title' || screens.pageOpen) return;
+  screens.openPlayer(!arrived ? 'Signing in with Google didn’t work. Please try again.' : sync.nickname ? `Welcome back, ${sync.nickname}.` : 'You are in. Choose a nickname to appear on the leaderboards.', !arrived);
+}
+
 screens.loading(0);
 view
   .load(settings, (done) => screens.loading(done))
   .then(() => {
     machine.go('title');
+    void human.prove();
     void sync.start(customised);
+    if (returned !== null) void backFromGoogle(returned === '');
     last = performance.now();
     requestAnimationFrame(frame);
     return view.finish();

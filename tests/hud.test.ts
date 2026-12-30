@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER, SPAWN } from '../src/config/tuning';
-import { newKey, tagOf } from '../src/data/protocol';
+import { tagOf } from '../src/data/protocol';
 import { blipAt } from '../src/ui/radar';
 import { along } from '../src/ui/ruler';
 import { spreadWords, type Panel, type WordBox } from '../src/ui/wordLayout';
@@ -45,7 +45,7 @@ describe('ruler', () => {
 
 describe('player number', () => {
   it('stays the same for one player and differs between players', async () => {
-    const [one, other] = [newKey(), newKey()];
+    const [one, other] = [crypto.randomUUID(), crypto.randomUUID()];
     expect(await tagOf(one)).toMatch(/^[0-9A-Z]{3}-[0-9A-Z]{3}$/);
     expect(await tagOf(one)).toBe(await tagOf(one));
     expect(await tagOf(one)).not.toBe(await tagOf(other));

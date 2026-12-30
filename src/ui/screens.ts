@@ -4,17 +4,18 @@ import { QUALITY_LEVELS, type Quality } from '../config/quality';
 import { DIFFICULTIES } from '../config/tuning';
 import type { GameState } from '../core/state';
 import type { Simulation } from '../core/simulation';
-import type { Sync } from '../data/sync';
 import { showCredits } from './credits';
 import { listenToMenuKeys } from './menuKeys';
 import { typingReport } from '../score/typingReport';
 import { showReport } from './report';
-import { showLeaderboard, showPlayer, type Page } from './onlineScreens';
+import { showLeaderboard } from './onlineScreens';
+import type { Page } from './parts';
+import { showPlayer, type Online } from './playerScreen';
 import { Tunnel } from './tunnel';
 
 export interface ScreensOptions {
   readonly settings: Settings;
-  readonly sync: Sync;
+  readonly online: Online;
   /** Start, resume or play again. */
   onContinue(): void;
   /** This setting was changed. */
@@ -238,17 +239,17 @@ export class Screens {
       button.className = 'quiet';
       button.addEventListener('click', open);
     };
-    const { sync, settings } = this.options;
+    const { online, settings } = this.options;
     if (all) {
-      link('Leaderboards', () => showLeaderboard(this.openPage('Leaderboards'), sync, settings.difficulty, () => this.openPlayer(), this.still, () => this.options.sound((s) => s.board())));
-      link('Your player', () => this.openPlayer());
+      link('Leaderboards', () => showLeaderboard(this.openPage('Leaderboards'), online.sync, settings.difficulty, () => this.openPlayer(), this.still, () => this.options.sound((s) => s.board())));
+      link(this.root.dataset.screen === 'results' && !online.sync.account ? 'Join the leaderboard' : 'Your player', () => this.openPlayer());
     }
     link('Settings', () => this.showSettings());
     if (all) link('Credits', () => showCredits(this.openPage('Credits').body));
   }
 
-  private openPlayer(): void {
-    showPlayer(this.openPage('Your player'), this.options.sync);
+  openPlayer(message = '', wrong = false): void {
+    showPlayer(this.openPage('Your player'), this.options.online, message, wrong);
   }
 
   /** Empties the screen for something else. It closes again with its button or Escape. */

@@ -33,16 +33,15 @@ export interface DatedSettings {
 }
 
 export interface SyncRequest {
-  /** This player has never been online before. */
-  create?: boolean;
+  /** The account this browser believes to be signed in with. Left out right after signing in. */
+  player?: string;
   nickname?: string;
   settings?: DatedSettings;
   runs?: Run[];
-  /** Key of the player this browser had until now, whose runs move over. */
-  joining?: string;
 }
 
 export interface SyncReply {
+  user: { id: string; email: string };
   nickname: string | null;
   /** The nickname that was sent can't be used. */
   nicknameRefused: boolean;
@@ -73,36 +72,12 @@ export const PLACES = 100;
 
 /** Letters and numbers that can't be mistaken for each other. */
 const SIGNS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-const KEY_LENGTH = 20;
 
-/**
- * The secret that proves who you are. Written in groups it is the transfer code.
- * Twenty signs out of 32 make 2^100 possible keys, so nobody can guess one.
- */
-export function newKey(): string {
-  return [...crypto.getRandomValues(new Uint8Array(KEY_LENGTH))].map((n) => SIGNS[n % SIGNS.length]).join('');
-}
-
-/** K7Q2M-…: easier to read and to copy by hand. */
-export function asCode(key: string): string {
-  return key.match(/.{1,5}/g)!.join('-');
-}
-
-/** A short number to tell players apart. Everybody may see it: it says nothing about the key. */
-export async function tagOf(key: string): Promise<string> {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`tag ${key}`)));
+/** A short number to tell players apart. Everybody may see it: it says nothing about the account. */
+export async function tagOf(id: string): Promise<string> {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`tag ${id}`)));
   const signs = [...hash.slice(0, 6)].map((byte) => SIGNS[byte % SIGNS.length]).join('');
   return `${signs.slice(0, 3)}-${signs.slice(3)}`;
-}
-
-/** Reads a code however it was written down. Returns null if it can't be one. */
-export function fromCode(text: string): string | null {
-  const key = text.toUpperCase().replace(/[^A-Z0-9]/g, '').replaceAll('O', '0').replace(/[IL]/g, '1');
-  return isKey(key) ? key : null;
-}
-
-export function isKey(text: string): boolean {
-  return text.length === KEY_LENGTH && [...text].every((sign) => SIGNS.includes(sign));
 }
 
 /** Removes needless spaces. Returns null if it is too short, too long, or has signs that aren't allowed. */

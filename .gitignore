@@ -5,8 +5,6 @@ dist/
 .env.*
 .dev.vars*
 .wrangler/
-# The database of the local server
-server/.data/
 .DS_Store
 *.blend1
 # Rebuilt by tools/build_station.sh
@@ -20,3 +18,4 @@ assets-source/arsenal/
 # Downloaded from github.com/sgossner (links in CREDITS.md) and mixed by tools/score/compose.py
 assets-source/score/
 __pycache__/
+.neon

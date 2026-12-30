@@ -427,12 +427,50 @@ body:has(#screen:is([data-screen="page"], [data-screen="settings"]):not([hidden]
 #screen .player { grid-template-columns: repeat(auto-fit, minmax(min(420px, 90vw), 1fr)); align-items: stretch; width: min(980px, 92vw); }
 #screen section { display: grid; gap: 10px; align-content: start; width: 100%; padding: 14px 18px 16px; border-left: 4px solid var(--rust); background: var(--plate); text-align: left; }
 #screen h2 { margin: 0; font: 800 22px/1.1 var(--stencil); letter-spacing: 0.04em; text-transform: uppercase; }
-#screen section p { font-size: 15px; line-height: 1.4; max-width: none; }
-#screen section :is(form, .code, div) { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-#screen section input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid rgb(230 223 205 / 0.4); background: #14110d; color: inherit; font: 500 16px var(--plain); }
-#screen section input::placeholder { color: #9b9282; }
-#screen code { flex: 1; font: 700 18px Consolas, Menlo, monospace; letter-spacing: 0.04em; user-select: all; }
+#screen section p { font-size: 15px; line-height: 1.4; max-width: none; overflow-wrap: anywhere; }
+#screen section > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 #screen section output { font-size: 15px; color: #a5dc92; }
-#screen section output.wrong { color: #ff9d8c; }
+#screen output.wrong { color: #ff9d8c; }
 #screen .page > output { grid-column: 1 / -1; padding: 8px 16px; background: var(--plate); color: #a5dc92; }
+#screen .page > output.wrong { color: #ff9d8c; }
 #screen :is(section, .board) button.danger { color: #ff9d8c; box-shadow: inset 0 0 0 1px #b8442f; }
+#screen :is(section, .board) button[aria-busy="true"] { cursor: progress; animation: working 1.2s ease-in-out infinite; }
+@keyframes working { 50% { opacity: 0.45; } }
+
+/* Fields below each other, each with its name above it. */
+#screen section form { display: grid; justify-items: start; gap: 10px; }
+#screen section label { display: grid; grid-template-columns: 1fr auto; gap: 5px 8px; width: 100%; min-height: 0; padding: 0; border: 0; font-size: 14px; }
+#screen section label span { grid-column: 1 / -1; color: #c4bca9; }
+#screen section input { grid-column: 1 / -1; min-width: 0; padding: 9px 12px; border: 1px solid rgb(230 223 205 / 0.4); background: #14110d; color: inherit; font: 500 16px var(--plain); }
+#screen section input[type="password"], #screen section label:has(.eye) input { grid-column: 1; }
+#screen section input[name="code"] { font-size: 20px; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; }
+#screen section input:-webkit-autofill { box-shadow: inset 0 0 0 40px #14110d; -webkit-text-fill-color: var(--bone); }
+#screen section button.eye { align-self: stretch; min-width: 74px; padding: 0 12px; clip-path: none; font: 600 14px var(--plain); letter-spacing: 0; text-transform: none; }
+#screen .player form:has(label:only-of-type) { grid-template-columns: 1fr auto; align-items: end; justify-items: stretch; }
+#screen .player form:has(label:only-of-type) button { min-height: 41px; }
+/* Smaller things to do, as words. */
+#screen section .row { gap: 6px 20px; margin-top: 2px; }
+#screen section :is(button.link, .row a) { padding: 2px 0; background: none; box-shadow: none; clip-path: none; color: var(--bone); font: 500 15px/1.4 var(--plain); letter-spacing: 0; text-transform: none; text-decoration: underline; text-decoration-color: rgb(224 135 46 / 0.8); text-underline-offset: 3px; }
+#screen section button.link:is(:hover, :focus-visible) { color: #ffc178; background: none; }
+#screen section button.link:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+/* Signing in: one sign in the middle, with one button that stands out. */
+#screen .entrance { gap: 13px; width: min(440px, 90vw); padding: 20px 24px 22px; }
+#screen .entrance h2 { font-size: 28px; color: var(--bone); }
+#screen .entrance form { gap: 12px; }
+#screen .entrance form > button { justify-self: stretch; margin-top: 2px; padding: 11px 18px 10px; background: var(--grime), var(--rust); box-shadow: none; color: #140b03; font-size: 21px; }
+#screen .entrance form > button:hover { background: var(--grime), #f3a452; }
+#screen:has(.entrance) > button { background: rgb(20 17 13 / 0.82); color: var(--bone); box-shadow: inset 0 0 0 1px rgb(230 223 205 / 0.34); font-size: 18px; }
+#screen:has(.entrance) > button:hover { background: rgb(64 44 22 / 0.9); }
+/* Google lays down how this one has to look. */
+#screen .entrance .google { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 44px; padding: 0 16px; background: #fff; box-shadow: none; clip-path: none; color: #1f1f1f; font: 600 16px var(--plain); letter-spacing: 0; text-transform: none; }
+#screen .entrance .google:hover { background: #ece8df; }
+#screen .entrance .google:focus-visible { outline-offset: 3px; }
+#screen .entrance .google svg { width: 20px; height: 20px; }
+#screen .entrance .or { display: flex; align-items: center; gap: 12px; color: var(--faded); font-size: 14px; }
+#screen .entrance .or::before, #screen .entrance .or::after { content: ""; flex: 1; height: 1px; background: rgb(230 223 205 / 0.2); }
+
+/* Turnstile, on the rare occasion that it wants a click. Never while you play. */
+#human { position: fixed; left: 50%; bottom: 22px; z-index: 8; translate: -50% 0; }
+#human.asking { padding: 12px; border-left: 4px solid var(--rust); background: var(--plate); }
+body:has(#screen[hidden]) #human { visibility: hidden; }

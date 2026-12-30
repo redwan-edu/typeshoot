@@ -1,4 +1,4 @@
--- Players have no email and no password. Only a fingerprint of the access key is kept, never the key.
+-- Who plays, what they played, and their settings. Since 002 a player belongs to an account.
 create table players (
   id uuid primary key default gen_random_uuid(),
   nickname text check (char_length(nickname) between 3 and 16),
