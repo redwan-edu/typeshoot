@@ -21,8 +21,8 @@ function withZombies(...list: About[]): Simulation {
   sim.zombies = list.map((z, i) => makeZombie({ id: 100 + i, kind: 'walker', word: 'dark', distance: 10, attackIn: 99, ...z }));
   return sim;
 }
-/** Types text as you would: without the spaces. */
-const type = (sim: Simulation, text: string) => [...text.replaceAll(' ', '')].forEach((c) => sim.typeLetter(c));
+/** Types text as you would, spaces included. */
+const type = (sim: Simulation, text: string) => [...text].forEach((c) => sim.typeLetter(c));
 const pass = (sim: Simulation, seconds: number, each?: () => void) => {
   for (let t = 0; t < seconds && !sim.dead; t += STEP) {
     sim.update(STEP);
@@ -247,7 +247,7 @@ describe('zombies with several words', () => {
     expect(sim.score.points).toBe(80 + second.length * 20 + 100);
   });
 
-  it('The Conductor speaks a sentence, fills in the spaces, and darkens the station after each section', () => {
+  it('The Conductor speaks a sentence, wants its spaces too, and darkens the station after each section', () => {
     const sim = withZombies({ word: 'zone', distance: 9 });
     sim.spawn('conductor', 'tunnel');
     const boss = sim.zombies.find((z) => z.kind === 'conductor')!;
@@ -268,7 +268,44 @@ describe('zombies with several words', () => {
     });
     expect(sim.typing.wrong).toBe(0);
     expect(sim.kills).toBe(1);
-    expect(sim.typing.correct).toBe(sentence.join('').replaceAll(' ', '').length);
+    expect(sim.typing.correct).toBe(sentence.join('').length);
+  });
+
+  it('The Conductor cannot be killed without the spaces', () => {
+    const sim = withZombies();
+    sim.spawn('conductor', 'tunnel');
+    const boss = sim.zombies[0]!;
+    Object.assign(boss, { distance: 10, words: [{ text: 'do not leave', typed: 0, head: 0 }] });
+    type(sim, 'donotleave');
+    // Stuck in front of the first space, and every key after it was wrong.
+    expect(boss.words[0]).toMatchObject({ text: 'do not leave', typed: 2 });
+    expect(sim.typing.wrong).toBe(8);
+    expect(events(sim, 'misfire')).toHaveLength(8);
+    const shots = sim.guns.left;
+    type(sim, ' not leave');
+    // The space is fired like a letter.
+    expect(sim.guns.left).toBe(shots - 10);
+    expect(boss.words[0]!.text).not.toBe('do not leave');
+    // One space too many is a mistake here, as in any sentence.
+    boss.words[0] = { text: 'or lose them', typed: 0, head: 0 };
+    type(sim, 'o ');
+    expect(sim.typing.wrong).toBe(9);
+  });
+
+  it('a space after an ordinary word does no harm', () => {
+    const sim = withZombies({ word: 'dark' }, { word: 'moss', x: 1 });
+    type(sim, 'dark moss ');
+    type(sim, ' ');
+    expect(sim.typing).toMatchObject({ correct: 8, wrong: 0 });
+    expect(events(sim, 'misfire')).toHaveLength(0);
+    expect(sim.kills).toBe(2);
+  });
+
+  it('fingers that are still busy with his words when something takes them away do no harm', () => {
+    const sim = withZombies();
+    sim['vanished'].push({ text: 'do not leave', typed: 2, left: 1, following: false });
+    type(sim, ' not leave');
+    expect(sim.typing.wrong).toBe(0);
   });
 
   it('The Hive has a word on each of ten heads, typed in any order, and is thrown back a little each time', () => {
@@ -424,10 +461,13 @@ describe('how well you type', () => {
   it('measures speed only while there is something to shoot', () => {
     const sim = withZombies({ word: 'abcdefghijklmnopqrst', distance: 20 });
     pass(sim, 6);
-    type(sim, 'abcdefghijklmnopqrst');
+    for (const letter of 'abcdefghijklmnopqrst') {
+      type(sim, letter);
+      pass(sim, 0.3);
+    }
     pass(sim, 30);
-    // 20 letters are 4 words, in 6 seconds.
-    expect(sim.typing.speed).toBeCloseTo(40, 0);
+    // 20 letters are 4 words. From the first to the last it took 5.7 seconds, and before that you were only looking.
+    expect(sim.typing.speed).toBeCloseTo(42, 0);
     expect(sim.time).toBeGreaterThan(35);
   });
 

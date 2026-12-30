@@ -60,6 +60,8 @@ describe('words and the display', () => {
     { left: 1782, top: 450, right: 1920, bottom: 630 },
     { left: 24, top: 844, right: 210, bottom: 1060 },
     { left: 690, top: 982, right: 1230, bottom: 1056 },
+    // What you are told to do, at the top.
+    { left: 660, top: 24, right: 1260, bottom: 190 },
   ];
   const overlaps = (word: WordBox, panel: Panel) =>
     word.x + word.width / 2 > panel.left + 0.01 && word.x - word.width / 2 < panel.right - 0.01 && word.y + word.height / 2 > panel.top + 0.01 && word.y - word.height / 2 < panel.bottom - 0.01;

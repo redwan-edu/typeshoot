@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Account } from '../src/data/account';
+import { Human } from '../src/data/human';
 import { Failed, talkTo } from '../src/data/server';
 import { TROUBLE, mistakeIn } from '../src/ui/parts';
 
@@ -20,6 +21,13 @@ describe('asking the server', () => {
       await expect(talkTo(fetch, async () => proved)('GET', '/api/x')).rejects.toMatchObject({ status: 403, code: 'human' });
       expect(fetch).toHaveBeenCalledTimes(asked);
     }
+  });
+
+  it('checks for robots only on the page that wants something: nobody who just plays meets it', async () => {
+    // There is no page here to show anything on, so whatever it tried would fail loudly.
+    const asker = vi.fn(() => null);
+    await expect(new Human(asker).prove()).resolves.toBe(false);
+    expect(asker).toHaveBeenCalledOnce();
   });
 
   it('understands every kind of silence', async () => {

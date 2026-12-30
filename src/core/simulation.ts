@@ -54,10 +54,10 @@ export interface Body extends Spot {
   readonly kind: ZombieKind;
 }
 
-/** Something to type: on a forehead, or on a canister. Spaces are filled in by themselves. */
+/** Something to type: on a forehead, or on a canister. A space is a key like any other. */
 export interface Word {
   readonly text: string;
-  /** Letters already burned off, spaces included. */
+  /** Letters already burned off. */
   typed: number;
   /** Which of the zombie's heads it is on. Only The Hive has more than one. */
   readonly head: number;
@@ -207,8 +207,6 @@ interface Owed {
 /** Seconds between two shots that were owed. */
 const QUICK_FIRE = 0.045;
 
-const lettersIn = (text: string): number => text.replaceAll(' ', '').length;
-
 export interface RunOptions {
   difficulty?: Difficulty;
   /** Whether a type of zombie can be drawn yet. Until then it doesn't arrive. */
@@ -233,11 +231,13 @@ export class Simulation {
   /** What you can raise against the poison that is coming, or have raised. */
   shield: Shield | null = null;
   /** The poison that comes now takes so many times as long to gather as usual. */
-  private patience = 1;
+  protected patience = 1;
   /** The word the weapon is locked onto. */
   locked: Word | null = null;
   moveDirection = 0;
   strikes = 0;
+  /** The word that would have saved you from the last strike. The Hive has too many heads to blame one. */
+  fatalWord: string | null = null;
   kills = 0;
   time = 0;
   /** Seconds the station stays dark. Only The Conductor's words can be seen then. */
@@ -328,7 +328,7 @@ export class Simulation {
 
   /** Only the last letter is missing, and the gun can't shoot yet. The shot that kills goes off when you press the key, never later. */
   get waiting(): boolean {
-    return !this.guns.ready && this.holding && lettersIn(this.locked!.text.slice(this.locked!.typed)) === 1;
+    return !this.guns.ready && this.holding && this.locked!.text.length - this.locked!.typed === 1;
   }
 
   get target(): Target | null {
@@ -438,10 +438,12 @@ export class Simulation {
     else this.arrivals.failed();
   }
 
-  /** `late` is how many seconds after the last update the key went down. */
+  /** `late` is how many seconds after the last update the key went down. The space is a letter too, where there is one to type. */
   typeLetter(letter: string, late = 0): void {
     if (this.dead) return;
     const expects = ({ text, typed }: { text: string; typed: number }) => text[typed] === letter;
+    // Many people press the space after every word. That is no mistake: it only counts inside a sentence.
+    if (letter === ' ' && !(this.locked ? this.locked.text.includes(' ') : this.vanished.some(expects))) return;
     const { shield } = this;
     // There is no time to finish another word first.
     if (shield && !shield.up && this.locked && this.locked !== shield.word && !expects(this.locked) && expects(shield.word)) {
@@ -480,7 +482,6 @@ export class Simulation {
       }
     }
     const at = word.typed++;
-    if (word.text[word.typed] === ' ') word.typed++;
     this.typing.hit(word, at, late);
     this.score.letter();
     const final = finished(word);
@@ -502,7 +503,7 @@ export class Simulation {
   /** A gun never runs dry in the middle of a word: if the rest of this one takes more rounds than there are, it is reloaded first. */
   private haveEnough(): void {
     const word = this.locked === this.shield?.word ? null : this.locked;
-    const needs = this.owed.length + (word ? lettersIn(word.text.slice(word.typed)) : 0);
+    const needs = this.owed.length + (word ? word.text.length - word.typed : 0);
     if (this.guns.left < Math.max(1, needs)) this.reload();
   }
 
@@ -514,7 +515,7 @@ export class Simulation {
   private lookAtMagazine(killed: boolean): void {
     const { guns } = this;
     const next = this.targets().find(({ shield }) => !shield)?.word;
-    if ((killed && guns.isDown(RELOADS_AT.kill)) || (next && guns.left < lettersIn(next.text.slice(next.typed)))) this.reload();
+    if ((killed && guns.isDown(RELOADS_AT.kill)) || (next && guns.left < next.text.length - next.typed)) this.reload();
   }
 
   /** Fires the first letter that waits, if what it was meant for is still there. */
@@ -526,7 +527,7 @@ export class Simulation {
     this.nextShot = QUICK_FIRE;
     this.events.push({ type: 'shot', zombieId, head: word.head, letter, length: word.text.length, final });
     if (final) {
-      this.score.word(lettersIn(word.text));
+      this.score.word(word.text.length);
       const killed = zombie !== null && this.loseWord(zombie, word, 'shot');
       if (!zombie) this.usePower();
       else if (killed && this.powers.chains > 0) this.chainFrom(zombie);
@@ -552,7 +553,7 @@ export class Simulation {
   }
 
   /** Poison is on its way: a short word can stop it. It begins with a letter that nothing else needs now. */
-  private offerShield(warning: number, travel: number): void {
+  protected offerShield(warning: number, travel: number): void {
     this.patience = 1;
     if (this.shield?.up) this.events.push({ type: 'unshielded' });
     this.shield = null;
@@ -1086,17 +1087,21 @@ export class Simulation {
     this.arrivals.pause(STRIKES.spawnPause);
     if (this.damageOff) return;
     this.strikes++;
-    this.blame(cause, zombieId);
+    const word = this.blame(cause, zombieId);
     this.events.push({ type: 'strike', strikes: this.strikes, cause, zombieId, hand });
-    if (this.strikes >= STRIKES.max) this.die(cause, zombieId);
+    if (this.strikes < STRIKES.max) return;
+    this.fatalWord = word;
+    this.die(cause, zombieId);
   }
 
-  /** Notes which word would have saved you. */
-  private blame(cause: Cause, zombieId: number): void {
+  /** Notes which word would have saved you, and returns it. */
+  private blame(cause: Cause, zombieId: number): string | null {
     const { shield } = this;
-    if ((cause === 'spit' || cause === 'poison') && shield && !shield.up) return this.typing.lose(shield.word, 'shield');
     const z = this.zombies.find((o) => o.id === zombieId);
-    if (z && z.kind !== 'hive') this.typing.lose(z.words[0]!, 'hit');
+    const unraised = (cause === 'spit' || cause === 'poison') && shield && !shield.up;
+    const word = unraised ? shield.word : z && z.kind !== 'hive' ? z.words[0]! : null;
+    if (word) this.typing.lose(word, unraised ? 'shield' : 'hit');
+    return word?.text ?? null;
   }
 
   private die(cause: Cause, zombieId: number): void {

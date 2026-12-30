@@ -1,4 +1,7 @@
-/** Cloudflare Turnstile makes sure that a person is here, mostly without them noticing. It never stands in the way of playing. */
+/**
+ * Cloudflare Turnstile makes sure that a person is here, mostly without them noticing. It guards the accounts and nothing else:
+ * nobody meets it who only plays, and it can only appear on the page where somebody signs in or changes their account.
+ */
 
 const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 /** Everybody may know these. The second one is Cloudflare's own for trying things out, and always says yes. */
@@ -25,13 +28,16 @@ function load(): Promise<Turnstile> {
   }));
 }
 
+/** Seconds between two looks whether you have left the page. */
+const LOOKS = 0.3;
+
 export class Human {
   private proving: Promise<boolean> | null = null;
 
-  /** `box` is where Turnstile appears, should it ever need a click. */
-  constructor(private readonly box: HTMLElement) {}
+  /** `asker` finds the part of the page that wants something from the server now, or null when there is none. */
+  constructor(private readonly asker: () => HTMLElement | null) {}
 
-  /** Resolves with whether the server believes it. The server remembers it with a cookie. */
+  /** Resolves with whether the server believes it. The server remembers it with a cookie, for half a day. */
   prove(): Promise<boolean> {
     return (this.proving ??= this.ask()
       .catch(() => false)
@@ -39,18 +45,31 @@ export class Human {
   }
 
   private async ask(): Promise<boolean> {
+    const part = this.asker();
+    if (!part) return false;
     const turnstile = await load();
-    const place = this.box.appendChild(document.createElement('div'));
+    const box = document.createElement('div');
+    box.className = 'human';
+    const why = box.appendChild(document.createElement('p'));
+    why.textContent = 'One tick to show that you are a person. It keeps programs out of the accounts.';
+    const place = box.appendChild(document.createElement('div'));
+    // Above the smaller things to do, like every other message.
+    part.insertBefore(box, part.querySelector(':scope > .row'));
     let widget: string | undefined;
+    let looks = 0;
     try {
       const token = await new Promise<string>((resolve, reject) => {
+        looks = window.setInterval(() => box.isConnected || reject(new Error('left')), LOOKS * 1000);
         widget = turnstile.render(place, {
           sitekey: ['localhost', '127.0.0.1'].includes(location.hostname) ? SITEKEYS.here : SITEKEYS.online,
-          action: 'landing',
+          action: 'account',
           appearance: 'interaction-only',
           theme: 'dark',
           callback: resolve,
-          'before-interactive-callback': () => this.box.classList.add('asking'),
+          'before-interactive-callback': () => {
+            box.classList.add('asking');
+            box.scrollIntoView({ block: 'nearest' });
+          },
           'error-callback': (code: string) => {
             reject(new Error(code));
             return true;
@@ -62,9 +81,9 @@ export class Human {
       const answer = await fetch('/api/human', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) });
       return answer.ok;
     } finally {
+      clearInterval(looks);
       if (widget !== undefined) turnstile.remove(widget);
-      place.remove();
-      this.box.classList.remove('asking');
+      box.remove();
     }
   }
 }

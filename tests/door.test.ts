@@ -11,7 +11,7 @@ const answers = (...list: (() => Response | Promise<Response>)[]) => {
   vi.stubGlobal('fetch', fetch);
   return fetch;
 };
-const verdict = (changes = {}) => () => Response.json({ success: true, action: 'landing', hostname: 'typeshoot.example', ...changes });
+const verdict = (changes = {}) => () => Response.json({ success: true, action: 'account', hostname: 'typeshoot.example', ...changes });
 const show = (body: unknown = { token: 'token' }) => door.admit(new Request(`${HOME}/api/human`, { method: 'POST', body: JSON.stringify(body) }));
 const cookieOf = (answer: Response) => answer.headers.getSetCookie()[0]?.split(';')[0] ?? '';
 const withCookie = (cookie: string, path = '/api/leaderboard') => new Request(HOME + path, { headers: { cookie } });

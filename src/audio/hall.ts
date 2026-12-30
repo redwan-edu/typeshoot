@@ -9,6 +9,10 @@ const NEAR = 0.8;
 /** Up to here every echo is worked out one by one. After that there are too many to tell apart. */
 const CLEAR = 0.24;
 const HALL_SECONDS = 2.7;
+/** Seconds of it that are left for everything but the guns. What comes after is 35 decibels quieter than the beginning. */
+const SHORT = 1.5;
+/** Browsers make a shorter echo quieter, by the root of its length. This makes up for it. */
+export const AS_LOUD = Math.sqrt(HALL_SECONDS / SHORT);
 /** Seconds until the far end of the tunnel answers, once more and from far away. */
 const ANSWER = 0.37;
 
@@ -98,4 +102,11 @@ export function makeHall(rate: number, random: () => number): [Float32Array, Flo
     }
   }
   return out;
+}
+
+/** The same hall without the end of its echo, which fades out instead. */
+export function cutShort(ears: readonly Float32Array[], rate: number): Float32Array[] {
+  const long = Math.floor(rate * SHORT);
+  const fades = Math.floor(rate * 0.4);
+  return ears.map((ear) => ear.slice(0, long).map((v, i) => v * Math.min(1, (long - i) / fades)));
 }

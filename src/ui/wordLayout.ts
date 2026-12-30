@@ -43,10 +43,11 @@ export function spreadWords(boxes: WordBox[], windowWidth: number, windowHeight:
     };
     // Moving away from one thing can end behind another, so look again a few times.
     for (let tries = 0; tries < 4; tries++) {
-      for (const panel of panels) stepOut(box, panel, windowWidth);
+      for (const panel of panels) stepOut(box, panel, windowWidth, windowHeight);
       const up = slide(-1);
-      // With no room left above, go below instead.
-      const y = up >= box.height / 2 + margin ? up : slide(1);
+      // With no room left above, or only behind a card at the top, go below instead.
+      const covered = panels.some((p) => isOnTop(p, windowWidth, windowHeight) && touches({ ...box, y: up }, p));
+      const y = up >= box.height / 2 + margin && !covered ? up : slide(1);
       if (y === box.y) break;
       box.y = y;
     }
@@ -54,11 +55,20 @@ export function spreadWords(boxes: WordBox[], windowWidth: number, windowHeight:
   }
 }
 
-/** Panels stand at the edges: a word moves to the middle from those at the sides, and up from those at the bottom. */
-function stepOut(box: WordBox, { left, top, right, bottom }: Panel, windowWidth: number): void {
+const touches = ({ x, y, width, height }: WordBox, { left, top, right, bottom }: Panel): boolean =>
+  x + width / 2 > left && x - width / 2 < right && y + height / 2 > top && y - height / 2 < bottom;
+
+/** In the middle of the upper edge. */
+const isOnTop = ({ left, top, right, bottom }: Panel, windowWidth: number, windowHeight: number): boolean =>
+  left <= windowWidth / 2 && right >= windowWidth / 2 && top + bottom < windowHeight;
+
+/** Panels stand at the edges: a word moves to the middle from those at the sides, up from those at the bottom, and down from those at the top. */
+function stepOut(box: WordBox, { left, top, right, bottom }: Panel, windowWidth: number, windowHeight: number): void {
+  const panel = { left, top, right, bottom };
   const [halfWidth, halfHeight] = [box.width / 2, box.height / 2];
-  if (box.x + halfWidth <= left || box.x - halfWidth >= right || box.y + halfHeight <= top || box.y - halfHeight >= bottom) return;
+  if (!touches(box, panel)) return;
   if (right < windowWidth / 2) box.x = right + halfWidth;
   else if (left > windowWidth / 2) box.x = left - halfWidth;
+  else if (isOnTop(panel, windowWidth, windowHeight)) box.y = bottom + halfHeight;
   else box.y = top - halfHeight;
 }

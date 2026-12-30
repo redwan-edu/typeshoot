@@ -1,8 +1,10 @@
 import './ui/style.css';
 import { hasSettings, loadSettings, rememberWarning, saveSettings, tidy, wasWarned } from './config/settings';
+import { knows, learn } from './config/learned';
 import { DEATH } from './config/tuning';
 import { Simulation } from './core/simulation';
 import { StateMachine } from './core/state';
+import { Training } from './core/training';
 import { Account } from './data/account';
 import { Human } from './data/human';
 import { takeDown } from './data/record';
@@ -14,6 +16,7 @@ import { WEAPON_KINDS } from './config/weapons';
 import { listenToKeyboard, listenToMouse, listenToScopeButton, listenToWheel } from './typing/input';
 import { enterFullScreen, leaveFullScreen } from './ui/fullScreen';
 import { Hud } from './ui/hud';
+import { askForKeyboard, isHandheld } from './ui/noKeyboard';
 import { Screens } from './ui/screens';
 import { showStatus } from './ui/onlineScreens';
 import { TitleShow } from './world/titleShow';
@@ -22,6 +25,8 @@ import { View } from './world/view';
 
 // The address also works without encryption, but signing in doesn't.
 if (location.protocol === 'http:' && /[a-z]\.[a-z]+$/.test(location.hostname)) location.replace(location.href.replace('http:', 'https:'));
+
+if (isHandheld()) await askForKeyboard();
 
 /** Longest slice of time simulated at once, so a slow frame never skips through a rule. */
 const MAX_STEP = 1 / 60;
@@ -47,7 +52,8 @@ view.onComplete = () => {
 view.onQuality = (quality, tooMuch) => rememberQuality(chip, quality, tooMuch);
 const hud = new Hud();
 let filled = settings.fullScreen;
-const human = new Human(document.getElementById('human')!);
+// Whoever has just pressed a button on the page of their player.
+const human = new Human(() => document.querySelector('#screen .page [aria-busy="true"]')?.closest('section') ?? null);
 const ask = talkTo((address, options) => fetch(address, options), () => human.prove());
 const sync = new Sync({
   storage: await openStorage(),
@@ -72,6 +78,11 @@ const screens = new Screens({
   settings,
   online: { sync, account: new Account(ask) },
   onContinue: proceed,
+  onTeach: () => {
+    teach = true;
+    proceed();
+  },
+  onLeave: () => machine.go('title'),
   onSettings: (key) => {
     if (settings.fullScreen !== filled) {
       filled = settings.fullScreen;
@@ -104,11 +115,31 @@ function useSettings(): void {
 }
 document.documentElement.style.setProperty('--text', `${settings.textSize}`);
 
+/** You have asked for the introduction. Before your first run it comes by itself. */
+let teach = false;
+
+function begin(training: boolean): void {
+  sim = new (training ? Training : Simulation)(Math.random, { difficulty: settings.difficulty, ready: (kind) => view.has(kind), weapon: view.weapon.kind });
+  sim.bodiesStay = settings.gore === 'full';
+  dyingFor = 0;
+}
+
+/** The first run follows the introduction without a cut: you stand where you stood, and the dead still lie there. */
+function graduate(): void {
+  learn('training');
+  const { player, bodies, moveDirection } = sim;
+  begin(false);
+  Object.assign(sim.player, player);
+  Object.assign(sim, { bodies, moveDirection });
+}
+
 const machine = new StateMachine((next, previous) => {
   if (next === 'playing' && previous !== 'paused') {
-    sim = new Simulation(Math.random, { difficulty: settings.difficulty, ready: (kind) => view.has(kind), weapon: view.weapon.kind });
-    sim.bodiesStay = settings.gore === 'full';
-    dyingFor = 0;
+    begin(teach || !knows('training'));
+    teach = false;
+    view.reset();
+  } else if (next === 'title' && previous !== 'loading') {
+    sim = titleShow;
     view.reset();
   }
   keyboard.reset();
@@ -123,7 +154,7 @@ const machine = new StateMachine((next, previous) => {
   // At the end nobody has touched a key yet, so the browser may still keep it silent.
   if (next !== 'title') view.sound.wake();
   hud.visible = next === 'playing' || next === 'paused';
-  if (next === 'playing') hud.showWeapon(view.weapon.kind, previous === 'paused' ? 1.5 : 6);
+  if (next === 'playing') hud.showWeapon(view.weapon.kind, previous === 'paused' || sim instanceof Training ? 1.5 : 6);
   // While you play, the crosshair takes the place of the mouse pointer.
   document.body.classList.toggle('aiming', next === 'playing' || next === 'dying');
   screens.show(next, sim, best);
@@ -131,10 +162,11 @@ const machine = new StateMachine((next, previous) => {
 
 const keyboard = listenToKeyboard({
   letter: (letter, at) => {
-    if (machine.current !== 'playing') return;
+    if (machine.current !== 'playing') return false;
     // Measured to the millisecond, however many pictures there are per second.
     sim.typeLetter(letter, Math.min(MAX_FRAME, Math.max(-MAX_FRAME, (at - last) / 1000)));
     handleEvents();
+    return true;
   },
   release: () => machine.current === 'playing' && sim.releaseTarget(),
   pause: () => {
@@ -143,6 +175,7 @@ const keyboard = listenToKeyboard({
   // Letters never skip your death: whoever dies is often still typing.
   confirm: () => {
     if (machine.current === 'dying') return void (dyingFor >= DEATH.skipAfter && machine.go('results'));
+    if (machine.current === 'playing') return void (sim instanceof Training && graduate());
     // On top of a menu, only the buttons that are there count.
     if (!screens.pageOpen) proceed();
   },
@@ -218,7 +251,7 @@ addEventListener('blur', () => {
 });
 addEventListener('focus', () => view.sound.wakeAgain());
 // Browsers allow sound only after the first key or click.
-for (const first of ['keydown', 'pointerdown']) addEventListener(first, () => view.sound.wake(), { once: true });
+for (const sign of ['keydown', 'pointerdown']) addEventListener(sign, () => view.sound.wake());
 document.addEventListener('fullscreenchange', () => !document.fullscreenElement && machine.go('paused'));
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return view.sound.wakeAgain();
@@ -241,6 +274,7 @@ function frame(now: number): void {
       sim.update(step * sim.pace, step);
     }
     handleEvents();
+    if (sim instanceof Training && sim.done) graduate();
   } else if (machine.current === 'dying') {
     dyingFor += dt;
     sim.update(dt * view.pace, dt);
@@ -249,7 +283,7 @@ function frame(now: number): void {
   } else if (sim === titleShow) titleShow.drift(dt);
   const world = machine.current === 'dying' ? view.pace : sim.pace;
   const paused = machine.current === 'paused';
-  view.blurred = paused && !screens.pageOpen;
+  view.blurred = paused && !screens.clear;
   // A picture that doesn't change needn't be drawn again.
   if (!paused || !view.resting) view.render(sim, running ? dt * world : sim === titleShow ? dt : 0, paused ? 0 : dt, since);
   const { current } = machine;
@@ -273,7 +307,6 @@ view
   .load(settings, (done) => screens.loading(done))
   .then(() => {
     machine.go('title');
-    void human.prove();
     void sync.start(customised);
     if (returned !== null) void backFromGoogle(returned === '');
     last = performance.now();

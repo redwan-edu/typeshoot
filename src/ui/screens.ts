@@ -4,8 +4,10 @@ import { QUALITY_LEVELS, type Quality } from '../config/quality';
 import { DIFFICULTIES } from '../config/tuning';
 import type { GameState } from '../core/state';
 import type { Simulation } from '../core/simulation';
+import { Training } from '../core/training';
 import { showCredits } from './credits';
 import { listenToMenuKeys } from './menuKeys';
+import { send, shareText } from '../score/share';
 import { typingReport } from '../score/typingReport';
 import { showReport } from './report';
 import { showLeaderboard } from './onlineScreens';
@@ -18,6 +20,10 @@ export interface ScreensOptions {
   readonly online: Online;
   /** Start, resume or play again. */
   onContinue(): void;
+  /** The introduction, and then a run. */
+  onTeach(): void;
+  /** Back to the title. A run that isn't over is thrown away. */
+  onLeave(): void;
   /** This setting was changed. */
   onSettings(key: keyof Settings): void;
   /** The graphics quality in use, and whether the pictures were loaded at half their size. */
@@ -38,6 +44,8 @@ export class Screens {
   pageOpen = false;
   /** Paused in the middle of a run. */
   private running = false;
+  /** The run that ends if you go back to the title now. */
+  private atStake: Simulation | null = null;
   /** The game could not be loaded. */
   private broken = false;
   private redraw = () => {};
@@ -53,6 +61,11 @@ export class Screens {
   /** Someone who finds movement on the screen unpleasant. */
   private get still(): boolean {
     return this.options.settings.calmCamera || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  /** What you change can be seen in the station behind it. */
+  get clear(): boolean {
+    return this.root.dataset.screen === 'settings';
   }
 
   loading(done: number): void {
@@ -97,6 +110,8 @@ export class Screens {
     this.redraw = () => this.show(state, sim, best, true);
     this.root.hidden = state === 'playing' || state === 'dying';
     this.running = state === 'paused';
+    // The introduction can be left at any time: there is nothing to lose yet.
+    this.atStake = this.running && !(sim instanceof Training) ? sim : null;
     this.root.classList.toggle('over', state === 'results');
     this.root.classList.toggle('settled', again);
     this.root.dataset.screen = state;
@@ -110,12 +125,13 @@ export class Screens {
       this.add('h1', 'Paused');
       this.add('div').className = 'tape';
       this.menu('Resume', false);
+      this.keys(true);
     } else if (state === 'results') {
       const summary = this.add('div');
       summary.className = 'summary';
       this.add('h1', 'Game over', summary);
       this.results(sim, best, again, summary);
-      this.add('kbd', 'Enter', this.menu('Play again', true, summary));
+      this.add('kbd', 'Enter', this.menu('Play again', true, summary, shareText(sim)));
       const report = this.add('div');
       report.className = 'report';
       showReport(typingReport(sim.typing), report);
@@ -193,15 +209,29 @@ export class Screens {
   }
 
   /** A list with the most important button on top. One of them is always chosen: with the arrow keys, the wheel or the mouse. */
-  private menu(first: string, all: boolean, root = this.root): HTMLElement {
+  private menu(first: string, all: boolean, root = this.root, share = ''): HTMLElement {
     const list = this.add('div', '', root);
     list.className = 'menu';
     const button = this.button(first);
     list.append(button);
+    if (share) this.shareButton(share, list);
     this.links(all, list);
     for (const one of list.querySelectorAll('button')) one.addEventListener('pointerenter', () => one.focus());
     button.focus();
     return button;
+  }
+
+  /** Puts your result on the clipboard, for whoever should beat it. */
+  private shareButton(text: string, list: HTMLElement): void {
+    const button = this.add('button', 'Share score', list);
+    button.className = 'quiet';
+    let back = 0;
+    button.addEventListener('click', async () => {
+      const how = await send(text);
+      button.textContent = how === 'failed' ? 'Could not copy' : 'Copied, now paste it';
+      clearTimeout(back);
+      back = window.setTimeout(() => (button.textContent = 'Share score'), 2500);
+    });
   }
 
   /** The wheel was turned: chooses the next line of the menu, or the one before. */
@@ -216,25 +246,40 @@ export class Screens {
   }
 
   /** What you need to know to survive the first minute, one line each. */
-  private keys(): void {
+  private keys(paused = false): void {
     const list = this.add('ul');
     list.className = 'keys';
     for (const [what, ...keys] of [
-      ['Type the word to shoot', 'A', '–', 'Z'],
+      ['Type the word to shoot', 'A', '–', 'Z', 'Space'],
       ['Type the yellow word to raise a shield', 'A', '–', 'Z'],
       ['Step out of the way', '←', '→'],
       ['Aim', 'Mouse'],
       ['Look through the scope', 'Right button'],
-      ['Change weapon', 'Wheel'],
+      ['Change weapon', 'Wheel', 'Tab'],
       ['Pick a weapon', 'Alt', '1', '–', '3'],
       ['Let go of a word', 'Backspace'],
       ['Pause', 'Esc'],
       ['Start, or play again', 'Enter'],
     ] as const) {
+      if (paused && keys[0] === 'Enter') continue;
       const line = this.add('li', what, list);
       const caps = this.add('span', '', line);
       for (const key of keys) this.add(key === '–' ? 'span' : 'kbd', key, caps);
     }
+  }
+
+  /** Going back to the title throws the run away, so that takes a second word. */
+  private askToLeave({ level, score }: Simulation): void {
+    const { body } = this.openPage('End this run?', '');
+    this.root.dataset.screen = 'leaving';
+    const lost = score.points > 0 ? `Your ${number(score.points)} points and level ${level} are lost.` : `Level ${level} is lost.`;
+    this.add('p', lost, body);
+    const row = this.add('div', '', body);
+    row.className = 'row';
+    const end = this.button('End run', () => this.options.onLeave());
+    end.className = 'quiet';
+    row.append(this.button('Keep playing'), end);
+    row.querySelector('button')!.focus();
   }
 
   /** While a run is waiting, only the settings can be opened. */
@@ -245,12 +290,15 @@ export class Screens {
       button.addEventListener('click', open);
     };
     const { online, settings } = this.options;
+    const { screen } = this.root.dataset;
+    if (screen === 'title') link('How to play', () => this.options.onTeach());
     if (all) {
       link('Leaderboards', () => showLeaderboard(this.openPage('Leaderboards'), online.sync, settings.difficulty, () => this.openPlayer(), this.still, () => this.options.sound((s) => s.board())));
-      link(this.root.dataset.screen === 'results' && !online.sync.account ? 'Join the leaderboard' : 'Your player', () => this.openPlayer());
+      link(screen === 'results' && !online.sync.account ? 'Join the leaderboard' : 'Your player', () => this.openPlayer());
     }
     link('Settings', () => this.showSettings());
-    if (all) link('Credits', () => showCredits(this.openPage('Credits').body));
+    if (screen === 'title') link('Credits', () => showCredits(this.openPage('Credits').body));
+    else link('Main menu', () => (this.atStake ? this.askToLeave(this.atStake) : this.options.onLeave()));
   }
 
   openPlayer(message = '', wrong = false): void {

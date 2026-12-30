@@ -4,9 +4,9 @@ const ALLOWED: Record<GameState, readonly GameState[]> = {
   loading: ['title'],
   title: ['playing'],
   playing: ['paused', 'dying'],
-  paused: ['playing'],
+  paused: ['playing', 'title'],
   dying: ['results'],
-  results: ['playing'],
+  results: ['playing', 'title'],
 };
 
 export class StateMachine {

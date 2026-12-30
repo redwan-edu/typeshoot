@@ -38,7 +38,7 @@ export interface WeaponSpec {
   heat: number;
   /** The point it turns around, seen from the fist: your shoulder for a rifle, your wrists for a pistol. */
   pivot: Three;
-  /** Rounds in a full magazine: every letter you type is one of them. The longest word there is has 18, so a full one is always enough for it. */
+  /** Rounds in a full magazine: every letter you type is one of them. Enough for many zombies, because a reload interrupts the shooting. */
   rounds: number;
   /** Seconds a reload takes. What happens meanwhile is in player/reload.ts. */
   reload: number;
@@ -50,29 +50,29 @@ export const WEAPONS: Record<WeaponKind, WeaponSpec> = {
     name: 'Sniper rifle', size: 0.92, hip: [0.15, -0.225, -0.1], turn: [0, 0, 0], from: { at: [0.05, -0.5, 0.12], turn: [-0.9, 0.2, 0.3] }, draw: 0.5, kick: 1.5, focus: 22,
     recoil: { back: 0.075, rise: 0.85, twist: 0.8, beats: 2.7, calm: 0.52, final: 3 },
     shot: { kind: 'slug', colour: [4.6, 3.4, 12], width: 0.075, length: 1.5, speed: 150, burst: 1, every: 0, spread: 0 }, sight: { distance: 0.1, enlarge: 3.1 }, brass: false, lens: true, turns: 0.62, heat: 0.14,
-    pivot: [0, 0.03, 0.24], rounds: 30, reload: 2.2,
+    pivot: [0, 0.03, 0.24], rounds: 90, reload: 2.2,
   },
   blaster: {
     name: 'Laser rifle', size: 0.92, hip: [0.155, -0.262, -0.11], turn: [0, 0, 0], from: { at: [0.06, -0.5, 0.12], turn: [-0.85, 0.2, 0.3] }, draw: 0.42, kick: 1.1, focus: 46,
     recoil: { back: 0.062, rise: 0.95, twist: 0.9, beats: 3.1, calm: 0.5, final: 2.6 },
     shot: { kind: 'bolts', colour: [13, 2, 0.9], width: 0.042, length: 0.9, speed: 95, burst: 3, every: 0.042, spread: 0.05 }, sight: { distance: 0.21, enlarge: 1.3 }, brass: false, lens: false, turns: 0.68, heat: 0.07,
-    pivot: [0, 0.03, 0.22], rounds: 45, reload: 2,
+    pivot: [0, 0.03, 0.22], rounds: 135, reload: 2,
   },
   pistol: {
     name: 'Pistol', size: 1, hip: [0.12, -0.215, -0.26], turn: [0, 0, 0], from: { at: [0.12, -0.38, 0.12], turn: [-1.1, 0, 0.4] }, draw: 0.28, kick: 0.8, focus: 46,
     recoil: { back: 0.042, rise: 1.75, twist: 1.35, beats: 4.4, calm: 0.42, final: 2.4 },
     shot: { kind: 'bullet', colour: [9, 5.4, 2], width: 0.016, length: 0.6, speed: 260, burst: 1, every: 0, spread: 0 }, sight: { distance: 0.48, enlarge: 2.4 }, brass: true, lens: false, turns: 1, heat: 0.08,
-    pivot: [0, 0, 0], rounds: 18, reload: 1,
+    pivot: [0, 0, 0], rounds: 63, reload: 1,
   },
 };
 
-/** When a gun is reloaded by itself. The shares are of a full magazine. */
+/** When a gun is reloaded by itself: as late as possible. The shares are of a full magazine. */
 export const RELOADS_AT = {
   /** Right after a kill, with this much left or less. */
-  kill: 0.2,
+  kill: 1 / 15,
   /** After `rest` seconds without a key, with this much left or less. */
   rest: 1,
-  idle: 1 / 3,
+  idle: 1 / 9,
 } as const;
 
 /** The hole in the eyepiece of the scope, in metres: its radius, and how far it lies behind the rubber. Must match tools/arsenal.py. */

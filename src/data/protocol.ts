@@ -8,10 +8,12 @@ export interface Run {
   difficulty: Difficulty;
   score: number;
   kills: number;
-  /** Letters typed right and wrong. The server works out speed and accuracy from them. */
+  /** Keys that were right, spaces included, and keys that were wrong. The server works out the accuracy from them. */
   letters: number;
   typos: number;
-  /** Seconds in which there was something to type. */
+  /** Letters right at the first try, in words that were finished: the speed is made of these. Versions before 1.1 don't send it. */
+  clean?: number;
+  /** Seconds in which there was something to type, without long pauses. */
   typingTime: number;
   bestCombo: number;
   /** Seconds survived. */

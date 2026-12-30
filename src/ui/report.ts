@@ -12,6 +12,9 @@ const percent = (value: number) => `${Math.round(value * 100)}%`;
 const exact = (value: number) => `${(value * 100).toFixed(value === 1 || value === 0 ? 0 : 1)}%`;
 const seconds = (value: number | null) => (value === null ? '–' : `${value.toFixed(2)} s`);
 const clock = (value: number) => `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
+/** The name of a key. */
+const keyName = (letter: string) => (letter === ' ' ? 'Space' : letter.toUpperCase());
+const pairName = (pair: string) => (pair.includes(' ') ? [...pair].map(keyName).join('+') : pair.toUpperCase());
 const times = (count: number, what: string, more = `${what}s`) => `${count} ${count === 1 ? what : more}`;
 
 function add<K extends keyof HTMLElementTagNameMap>(parent: Element, tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
@@ -48,7 +51,7 @@ function figures({ speed, raw, best, flowing, accuracy, evenness, finding, right
     add(box, 'dd', '', value);
     add(box, 'dd', 'note', note);
   };
-  figure('Words per minute', whole(speed), 'right letters only');
+  figure('Words per minute', whole(speed), 'without mistyped letters');
   figure('With wrong keys', whole(raw), 'every key counted');
   figure('Best 10 seconds', whole(best), 'words per minute');
   figure('Inside a word', whole(flowing), 'without looking');
@@ -105,7 +108,7 @@ function curve({ curve: points, wrongAt, lasted, speed }: TypingReport, root: HT
     dot.hidden = point.speed === null;
     hair.style.left = dot.style.left = `${across(point.at)}%`;
     dot.style.bottom = `${Math.min(1, (point.speed ?? 0) / top) * 100}%`;
-    say(tip, e, point.speed === null ? 'nothing to type' : `${whole(point.speed)} words per minute`, `${clock(point.at)}${point.wrong > 0 ? `, ${times(point.wrong, 'wrong key')} around here` : ''}`);
+    say(tip, e, point.speed === null ? 'no typing' : `${whole(point.speed)} words per minute`, `${clock(point.at)}${point.wrong > 0 ? `, ${times(point.wrong, 'wrong key')} around here` : ''}`);
   });
   plot.addEventListener('pointerleave', () => (hair.hidden = dot.hidden = tip.hidden = true));
 }
@@ -115,18 +118,19 @@ function keyboard({ letters, hands, slowPairs }: TypingReport, root: HTMLElement
   add(root, 'h2', '', 'Your keyboard');
   const board = add(root, 'div', 'board-keys');
   const most = Math.max(0.12, ...letters.filter((l) => l.times > 2).map((l) => l.wrong / l.times));
-  for (const row of KEYS) {
+  // The space only when there was one to type: The Conductor's sentences have them.
+  for (const row of letters.some((l) => l.letter === ' ') ? [...KEYS, ' '] : KEYS) {
     const line = add(board, 'div');
     for (const letter of row) {
-      const key = add(line, 'span', '', letter.toUpperCase());
+      const key = add(line, 'span', letter === ' ' ? 'space' : '', keyName(letter));
       const report = letters.find((l) => l.letter === letter);
       if (!report) {
-        key.className = 'unused';
+        key.classList.add('unused');
         continue;
       }
       const wrong = report.wrong / report.times;
       key.style.setProperty('--wrong', `${report.wrong === 0 ? 0 : (0.18 + 0.82 * Math.min(1, wrong / most)).toFixed(2)}`);
-      key.addEventListener('pointermove', (e) => ((tip.hidden = false), say(tip, e, `${letter.toUpperCase()}: ${report.wrong} of ${report.times} wrong`, details(report))));
+      key.addEventListener('pointermove', (e) => ((tip.hidden = false), say(tip, e, `${keyName(letter)}: ${report.wrong} of ${report.times} wrong`, details(report))));
       key.addEventListener('pointerleave', () => (tip.hidden = true));
     }
   }
@@ -138,12 +142,12 @@ function keyboard({ letters, hands, slowPairs }: TypingReport, root: HTMLElement
   if (hands.left !== null) fact(facts, 'Left hand', exact(hands.left));
   if (hands.right !== null) fact(facts, 'Right hand', exact(hands.right));
   const slow = letters.filter((l) => l.seconds !== null && l.times >= 3).sort((a, b) => b.seconds! - a.seconds!).slice(0, 3);
-  if (slow.length > 0) fact(facts, 'Slowest letters', slow.map((l) => l.letter.toUpperCase()).join('  '), slow.map((l) => `${l.letter.toUpperCase()} ${seconds(l.seconds)}`).join(', '));
-  if (slowPairs.length > 0) fact(facts, 'Slowest pairs', slowPairs.slice(0, 3).map((p) => p.pair.toUpperCase()).join('  '), slowPairs.map((p) => `${p.pair.toUpperCase()} ${seconds(p.seconds)}`).join(', '));
+  if (slow.length > 0) fact(facts, 'Slowest letters', slow.map((l) => keyName(l.letter)).join('  '), slow.map((l) => `${keyName(l.letter)} ${seconds(l.seconds)}`).join(', '));
+  if (slowPairs.length > 0) fact(facts, 'Slowest pairs', slowPairs.slice(0, 3).map((p) => pairName(p.pair)).join('  '), slowPairs.map((p) => `${pairName(p.pair)} ${seconds(p.seconds)}`).join(', '));
 }
 
 function details({ instead, seconds: took }: LetterReport): string {
-  const others = instead.slice(0, 4).map(({ letter, times: count }) => `${letter.toUpperCase()}${count > 1 ? ` \u00d7${count}` : ''}`).join(', ');
+  const others = instead.slice(0, 4).map(({ letter, times: count }) => `${keyName(letter)}${count > 1 ? ` \u00d7${count}` : ''}`).join(', ');
   return [others && `You pressed ${others}`, took !== null && `${seconds(took)} to reach it`].filter(Boolean).join('. ');
 }
 
@@ -165,11 +169,11 @@ function mistakes({ mistakes: { places, atOnce, corrected, seconds: took, slips 
     const list = add(root, 'ul', 'swaps');
     for (const { wanted, typed, count } of swaps) {
       const item = add(list, 'li');
-      add(item, 'kbd', '', wanted.toUpperCase());
+      add(item, 'kbd', '', keyName(wanted));
       add(item, 'span', '', '\u2192');
-      add(item, 'kbd', 'bad', typed.toUpperCase());
+      add(item, 'kbd', 'bad', keyName(typed));
       if (count > 1) add(item, 'span', '', `\u00d7${count}`);
-      item.setAttribute('aria-label', `${typed} instead of ${wanted}, ${times(count, 'time')}`);
+      item.setAttribute('aria-label', `${keyName(typed)} instead of ${keyName(wanted)}, ${times(count, 'time')}`);
     }
   }
   const total = Object.values(slips).reduce((a, b) => a + b, 0);

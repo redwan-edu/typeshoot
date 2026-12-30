@@ -24,14 +24,14 @@ function pass(sim: Simulation, seconds: number): GameEvent[] {
 const many = (events: readonly GameEvent[], what: GameEvent['type']) => events.filter((e) => e.type === what).length;
 
 describe('the magazines', () => {
-  it('hold half as much again as they used to, the pistol least, and it is reloaded fastest', () => {
+  it('hold enough for several words, the pistol least, and it is reloaded fastest', () => {
     const { sniper, blaster, pistol } = WEAPONS;
-    expect([pistol.rounds, sniper.rounds, blaster.rounds]).toEqual([12, 20, 30].map((n) => n * 1.5));
+    expect([pistol.rounds, sniper.rounds, blaster.rounds]).toEqual([63, 90, 135]);
     expect(pistol.reload).toBeLessThan(0.6 * Math.min(sniper.reload, blaster.reload));
   });
 
-  it('are large enough for the longest word there is', () => {
-    const longest = Math.max(...[...WORDS_BY_GRADE.flat(), ...SENTENCES.flat()].map((text) => text.replaceAll(' ', '').length));
+  it('are large enough for the longest word there is, and for every piece of a sentence with its spaces', () => {
+    const longest = Math.max(...[...WORDS_BY_GRADE.flat(), ...SENTENCES.flat()].map((text) => text.length));
     expect(longest).toBeLessThanOrEqual(WEAPONS.pistol.rounds);
   });
 
@@ -57,7 +57,7 @@ describe('a reload', () => {
     expect(sim.guns.left).toBe(6);
     const during = pass(sim, WEAPONS.pistol.reload + 1);
     expect(during.map((e) => e.type)).toEqual(['reloaded']);
-    expect(sim.guns.left).toBe(18);
+    expect(sim.guns.left).toBe(63);
     // The next key fires, and takes along what you had typed.
     type(sim, 'y');
     const after = [...sim.takeEvents(), ...pass(sim, 0.4)];
@@ -66,7 +66,7 @@ describe('a reload', () => {
     expect(sim.kills).toBe(0);
     type(sim, 'r');
     expect(sim.kills).toBe(1);
-    expect(sim.guns.left).toBe(18 - 8);
+    expect(sim.guns.left).toBe(63 - 8);
   });
 
   it('keeps the last letter for you: it kills when you press it, never later', () => {
@@ -112,7 +112,7 @@ describe('a reload', () => {
   });
 
   it('comes by itself when you do not shoot and few are left', () => {
-    for (const [left, reloads] of [[4, 1], [6, 1], [7, 0], [18, 0]] as const) {
+    for (const [left, reloads] of [[4, 1], [7, 1], [8, 0], [63, 0]] as const) {
       const sim = against(['dead'], 'pistol', left);
       expect(many(pass(sim, RELOADS_AT.rest - 0.1), 'reload'), `${left} left`).toBe(0);
       expect(many(pass(sim, 0.2), 'reload'), `${left} left`).toBe(reloads);
@@ -131,7 +131,7 @@ describe('a reload', () => {
     sim.takeEvents();
     type(sim, 'zoo');
     expect(many(sim.takeEvents(), 'shot')).toBe(3);
-    expect([sim.kills, sim.guns.left]).toEqual([2, 15]);
+    expect([sim.kills, sim.guns.left]).toEqual([2, 60]);
   });
 
   it('can be avoided with another gun, and is lost when you put the gun away', () => {
@@ -143,7 +143,7 @@ describe('a reload', () => {
     // Still nothing without a key.
     expect(many(pass(sim, 0.5), 'shot')).toBe(0);
     type(sim, 'yard');
-    expect([sim.kills, sim.guns.left]).toEqual([1, 45 - 9]);
+    expect([sim.kills, sim.guns.left]).toEqual([1, 135 - 9]);
     sim.takeWeapon('pistol');
     expect([sim.guns.left, sim.guns.reloading]).toEqual([5, null]);
     // It has not enough for what you are typing, so it is reloaded at once.
@@ -182,22 +182,24 @@ describe('over whole runs', () => {
       const sim = new Simulation(seeded(wpm * 7919), { weapon: kind });
       const bot = new Bot(sim, seeded(wpm * 31), { wpm, shields: true });
       sim.damageOff = true;
-      let [sinceKey, reloads, shots] = [0, 0, 0];
+      let [sinceKey, reloads] = [0, 0];
       const look = (byKey: boolean) => {
         for (const event of sim.takeEvents()) {
           if (event.type === 'shot') {
-            shots++;
             // What had to wait follows the key within a blink.
             expect(sinceKey).toBeLessThan(0.9);
             if (event.final) expect(byKey).toBe(true);
           }
           if (event.type === 'killed' && event.by === 'shot') expect(byKey).toBe(true);
-          if (event.type === 'reload') reloads++;
+          if (event.type !== 'reload') continue;
+          reloads++;
+          // In a fight it comes only when hardly anything is left, or too little for the next word.
+          if (sim.zombies.length > 0) expect(sim.guns.left).toBeLessThan(Math.max(RELOADS_AT.idle * WEAPONS[kind].rounds + 1, 21));
         }
         expect(sim.guns.left).toBeGreaterThanOrEqual(0);
         if (sim.guns.left === 0) expect(sim.guns.reloading).not.toBeNull();
       };
-      while (sim.kills < 60 && sim.time < 600) {
+      while ((sim.kills < 60 || reloads < 4) && sim.time < 900) {
         const before = sim.typing.keys.length;
         bot.play();
         if (sim.typing.keys.length > before) sinceKey = 0;
@@ -208,7 +210,6 @@ describe('over whole runs', () => {
       }
       expect(sim.kills).toBeGreaterThanOrEqual(60);
       expect(reloads).toBeGreaterThan(3);
-      expect(shots / reloads).toBeGreaterThan(0.45 * WEAPONS[kind].rounds);
     }
   });
 

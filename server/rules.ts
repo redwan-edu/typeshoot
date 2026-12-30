@@ -23,14 +23,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Makes sure that something sent to the server has the shape of a run. */
 export function readRun(sent: unknown): Run | null {
   if (typeof sent !== 'object' || sent === null) return null;
-  const { id, difficulty, score, kills, letters, typos, typingTime, bestCombo, duration, missed, version, playedAt } = sent as Record<keyof Run, unknown>;
+  const { id, difficulty, score, kills, letters, typos, clean, typingTime, bestCombo, duration, missed, version, playedAt } = sent as Record<keyof Run, unknown>;
   const level = DIFFICULTIES.find((name) => name === difficulty);
   if (typeof id !== 'string' || !UUID.test(id) || !level) return null;
   if (!isCount(score) || !isCount(kills) || !isCount(letters) || !isCount(typos) || !isCount(bestCombo)) return null;
+  if (clean !== undefined && !isCount(clean)) return null;
   if (!isTime(typingTime) || !isTime(duration) || !isTime(playedAt)) return null;
   if (typeof version !== 'string' || !/^[\w.-]{1,20}$/.test(version)) return null;
   if (typeof missed !== 'object' || missed === null || !Object.entries(missed).every(([letter, times]) => /^[a-z]$/.test(letter) && isCount(times))) return null;
-  return { id, difficulty: level, score, kills, letters, typos, typingTime, bestCombo, duration, missed: missed as Record<string, number>, version, playedAt };
+  return { id, difficulty: level, score, kills, letters, typos, ...(clean !== undefined && { clean }), typingTime, bestCombo, duration, missed: missed as Record<string, number>, version, playedAt };
 }
 
 /** Sum of the combo over so many letters, if not one of them was a mistake. Each may count as `ahead` letters further. */
@@ -53,6 +54,7 @@ export function impossible(run: Run): string | null {
   // Slow motion gives your fingers a little more time than the zombies had.
   if (typingTime > duration * 1.5 + SPARE_SECONDS) return 'more typing time than the run lasted';
   if (letters > (FASTEST * 5 * typingTime) / 60 + SPARE_LETTERS) return 'typed too fast';
+  if (run.clean !== undefined && run.clean > letters) return 'more clean letters than letters';
   if (bestCombo > letters) return 'combo longer than the letters typed';
   if (kills > letters) return 'too few letters for the kills';
   const quickest = Math.min(SPAWN.idle, LEAST_INTERVAL / WORD_PACE[difficulty]);

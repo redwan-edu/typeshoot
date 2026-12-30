@@ -1,9 +1,7 @@
-import { LETTERS_PER_WORD, type Key, type Missed, type TypingStats, type WordStory } from './typingStats';
+import { LETTERS_PER_WORD, LONGEST_PAUSE, isMistake, type Key, type Missed, type TypingStats, type WordStory } from './typingStats';
 
 /** Seconds of the window in which your best speed is measured. */
 const BEST_OVER = 10;
-/** A letter that took longer than this wasn't typed: you were doing something else. */
-const PAUSE = 3;
 /** Most points of the curve. */
 const POINTS = 90;
 
@@ -30,9 +28,9 @@ export interface MissedWord {
 }
 
 export interface TypingReport {
-  /** Words per minute: right letters only, the whole time that there was something to type. */
+  /** Words per minute: letters right at the first try, in words you finished. Long pauses don't count. */
   readonly speed: number;
-  /** The same with the wrong keys. */
+  /** Every key you pressed, right or wrong, in the same time. */
   readonly raw: number;
   /** While your fingers were in the middle of a word, without looking for the next one. */
   readonly flowing: number;
@@ -73,7 +71,7 @@ export interface TypingReport {
     readonly fastest: { readonly text: string; readonly speed: number } | null;
     readonly slowest: { readonly text: string; readonly speed: number } | null;
   };
-  /** Speed over time. `speed` is null where there was nothing to type. */
+  /** Speed over time. `speed` is null where you typed nothing. */
   readonly curve: readonly { readonly at: number; readonly speed: number | null; readonly wrong: number }[];
   /** When you pressed a wrong key. */
   readonly wrongAt: readonly number[];
@@ -107,14 +105,14 @@ const share = (part: number, whole: number): number => (whole === 0 ? 0 : part /
 
 /** Works out everything there is to say about how you typed. */
 export function typingReport(stats: TypingStats): TypingReport {
-  const { keys, words, correct, wrong, time } = stats;
-  const right = keys.filter((k) => k.typed === k.wanted);
+  const { keys, words, correct, wrong, counting } = stats;
+  const counted = countedKeys(words);
   // The time between two letters that belong together, with nothing wrong in between.
   const steps = keys.flatMap((key, i) => {
     const before = keys[i - 1];
     if (!before || key.word === null || before.word !== key.word || before.typed !== before.wanted || key.typed !== key.wanted) return [];
     const seconds = key.active - before.active;
-    return seconds <= PAUSE ? [{ from: before.typed, to: key.typed, seconds }] : [];
+    return seconds <= LONGEST_PAUSE ? [{ from: before.typed, to: key.typed, seconds }] : [];
   });
   const gaps = steps.map((s) => s.seconds);
   const typing = gaps.reduce((a, b) => a + b, 0);
@@ -123,19 +121,27 @@ export function typingReport(stats: TypingStats): TypingReport {
     return before && key.word && before.word && key.word !== before.word && key.place === 0 && before.word.done >= before.word.text.length && key.typed === key.wanted ? [key.active - before.active] : [];
   });
   return {
-    speed: stats.speed, raw: wpm(correct + wrong, time), flowing: wpm(gaps.length, typing), best: bestSpeed(right, stats.speed), accuracy: stats.accuracy, evenness: evenness(gaps),
+    speed: stats.speed, raw: wpm(correct + wrong, counting), flowing: wpm(gaps.length, typing), best: bestSpeed(counted, stats.speed), accuracy: stats.accuracy, evenness: evenness(gaps),
     finding: median(finding), right: correct, wrong, stray: keys.filter((k) => k.wanted === null).length,
     mistakes: mistakesIn(keys), letters: lettersIn(keys, steps), hands: handsIn(keys), slowPairs: pairsIn(steps), words: wordsIn(words),
-    curve: curveOf(stats), wrongAt: keys.filter((k) => k.typed !== k.wanted).map((k) => k.at), lasted: stats.clock,
+    curve: curveOf(stats, counted), wrongAt: keys.filter((k) => k.typed !== k.wanted).map((k) => k.at), lasted: stats.clock,
   };
 }
 
-/** The most right letters in any ten seconds with something to type. */
-function bestSpeed(right: readonly Key[], overall: number): number {
+/** The keys your speed is made of, in the order you pressed them. */
+function countedKeys(words: readonly WordStory[]): Key[] {
+  return words
+    .filter((w) => w.done >= w.text.length)
+    .flatMap(({ keys }) => keys.filter((key, i) => key.typed === key.wanted && !isMistake(keys[i - 1], key.place)))
+    .sort((a, b) => a.at - b.at);
+}
+
+/** The most letters that count in any ten seconds of typing. */
+function bestSpeed(counted: readonly Key[], overall: number): number {
   let most = 0;
-  for (let from = 0, to = 0; to < right.length; to++) {
-    while (right[to]!.active - right[from]!.active > BEST_OVER) from++;
-    if (right[to]!.active >= BEST_OVER) most = Math.max(most, to - from + 1);
+  for (let from = 0, to = 0; to < counted.length; to++) {
+    while (counted[to]!.spent - counted[from]!.spent > BEST_OVER) from++;
+    if (counted[to]!.spent >= BEST_OVER) most = Math.max(most, to - from + 1);
   }
   return Math.max(overall, wpm(most, BEST_OVER));
 }
@@ -203,7 +209,7 @@ function lettersIn(keys: readonly Key[], steps: readonly { to: string; seconds: 
 
 function handsIn(keys: readonly Key[]): TypingReport['hands'] {
   const accuracy = (left: boolean) => {
-    const mine = keys.filter((k) => k.wanted && LEFT.has(k.wanted) === left);
+    const mine = keys.filter((k) => k.wanted && k.wanted !== ' ' && LEFT.has(k.wanted) === left);
     return mine.length === 0 ? null : share(mine.filter((k) => k.typed === k.wanted).length, mine.length);
   };
   return { left: accuracy(true), right: accuracy(false) };
@@ -231,7 +237,7 @@ function wordsIn(words: readonly WordStory[]): TypingReport['words'] {
   }
   const timed = finished
     .filter((w) => w.text.length >= 4)
-    .map((w) => ({ text: w.text, speed: wpm(w.text.replaceAll(' ', '').length - 1, w.keys.at(-1)!.active - w.keys[0]!.active) }))
+    .map((w) => ({ text: w.text, speed: wpm(w.text.length - 1, w.keys.at(-1)!.active - w.keys[0]!.active) }))
     .filter(({ speed }) => speed > 0)
     .sort((a, b) => b.speed - a.speed);
   return {
@@ -243,22 +249,19 @@ function wordsIn(words: readonly WordStory[]): TypingReport['words'] {
 }
 
 /** Your speed around each moment. The window grows with the length of the run, so the curve stays readable. */
-function curveOf({ keys, active, clock }: TypingStats): TypingReport['curve'] {
+function curveOf({ keys, spent, clock }: TypingStats, counted: readonly Key[]): TypingReport['curve'] {
   if (clock < 2) return [];
   const count = Math.min(POINTS, Math.max(12, Math.ceil(clock)));
   const half = Math.max(3, clock / 36);
   const curve: { at: number; speed: number | null; wrong: number }[] = [];
-  let [low, high] = [0, 0];
+  const within = (list: readonly Key[], from: number, to: number) => list.filter((k) => k.at >= from && k.at <= to);
   for (let i = 0; i < count; i++) {
     const at = (clock * i) / (count - 1);
     const [from, to] = [Math.max(0, at - half), Math.min(clock, at + half)];
-    while (low < keys.length && keys[low]!.at < from) low++;
-    while (high < keys.length && keys[high]!.at <= to) high++;
     let busy = 0;
-    for (let s = Math.floor(from); s < Math.min(active.length, Math.ceil(to)); s++) busy += active[s]! * (Math.min(s + 1, to) - Math.max(s, from));
-    const near = keys.slice(low, high);
-    const good = near.filter((k) => k.typed === k.wanted).length;
-    curve.push({ at, speed: busy < Math.min(1, (to - from) / 4) ? null : wpm(good, busy), wrong: near.length - good });
+    for (let s = Math.floor(from); s < Math.min(spent.length, Math.ceil(to)); s++) busy += spent[s]! * (Math.min(s + 1, to) - Math.max(s, from));
+    const wrong = within(keys, from, to).filter((k) => k.typed !== k.wanted).length;
+    curve.push({ at, speed: busy < Math.min(1, (to - from) / 4) ? null : wpm(within(counted, from, to).length, busy), wrong });
   }
   return curve;
 }

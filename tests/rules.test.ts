@@ -73,6 +73,7 @@ describe('impossible runs', () => {
     ['typing for longer than the run', { typingTime: 400 }, 'more typing time than the run lasted'],
     ['a run of a whole day', { duration: 86_400 }, 'too long'],
     ['more missed letters than typos', { typos: 3 }, 'more missed letters than typos'],
+    ['more letters without a mistake than letters', { clean: 241 }, 'more clean letters than letters'],
     ['nothing at all', { score: 0 }, 'nothing scored'],
   ])('%s', (_, changes, reason) => expect(impossible(aRun(changes))).toBe(reason));
 
@@ -82,6 +83,7 @@ describe('impossible runs', () => {
     ['a made-up ID', { ...aRun(), id: '1' }],
     ['an unknown difficulty', { ...aRun(), difficulty: 'nightmare' }],
     ['a score in text', { ...aRun(), score: '9000' }],
+    ['half a letter', { ...aRun(), clean: 100.5 }],
     ['a broken number', { ...aRun(), score: 10.5 }],
     ['a negative number', { ...aRun(), kills: -1 }],
     ['a number no database can hold', { ...aRun(), score: 1e12 }],

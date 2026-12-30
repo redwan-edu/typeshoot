@@ -1,4 +1,5 @@
 import { readFile } from '../data/files';
+import { slowly } from './slowly';
 import { LAYERS, LEAD, fileOf, levels, longOf, sceneOf, type LayerName, type Scene, type ThemeName } from './score';
 
 export interface MusicState {
@@ -59,7 +60,7 @@ export class Music {
   constructor(private readonly context: BaseAudioContext, to: AudioNode = context.destination, private readonly fetchOne: Loader = fetchLayer) {
     const c = context;
     this.out = c.createGain();
-    this.muffle = c.createBiquadFilter();
+    this.muffle = slowly(c.createBiquadFilter());
     this.muffle.type = 'lowpass';
     this.muffle.frequency.value = 18000;
     // Only holds back the moments in which all drums come together.

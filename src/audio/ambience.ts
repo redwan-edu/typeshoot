@@ -1,3 +1,6 @@
+import { AS_LOUD } from './hall';
+import { slowly } from './slowly';
+
 /** What the station itself sounds like: air, water, cables, and trains far away. It has its own volume. */
 export class Ambience {
   private readonly out: GainNode;
@@ -15,6 +18,7 @@ export class Ambience {
     this.muffle = this.filter('lowpass', 18000);
     this.muffle.connect(this.out).connect(to);
     this.hall = c.createGain();
+    this.hall.gain.value = AS_LOUD;
     const echo = c.createConvolver();
     echo.buffer = walls;
     this.hall.connect(echo).connect(this.muffle);
@@ -155,7 +159,7 @@ export class Ambience {
   }
 
   private filter(type: BiquadFilterType, freq: number, q = 0.7): BiquadFilterNode {
-    const node = this.context.createBiquadFilter();
+    const node = slowly(this.context.createBiquadFilter());
     node.type = type;
     node.frequency.value = freq;
     node.Q.value = q;
@@ -163,7 +167,7 @@ export class Ambience {
   }
 
   private wave(type: OscillatorType, freq: number, from = 0, until = 0): OscillatorNode {
-    const node = this.context.createOscillator();
+    const node = slowly(this.context.createOscillator());
     node.type = type;
     node.frequency.value = freq;
     node.start(from);

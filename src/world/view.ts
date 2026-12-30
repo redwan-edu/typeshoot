@@ -794,7 +794,7 @@ export class View {
     }
     this.camera.updateMatrixWorld(true);
     this.drawCrosshair(sim.dead);
-    this.sound.play((s) => s.update({ strikes: sim.strikes, breath: this.motion.breath, muffled: this.dying ? 0.35 + 0.4 * this.dying.dark : Math.max([0, 0.22, 0.42][sim.strikes - STRIKES.max + 3] ?? 0, (this.visor?.state.hurt ?? 0) * 0.7, this.slowed * 0.3), dead: sim.dead }, worldDt));
+    this.sound.play((s) => s.update({ strikes: sim.strikes, breath: this.motion.breath, muffled: this.dying ? 0.35 + 0.4 * this.dying.dark : Math.max((this.visor?.state.hurt ?? 0) * 0.55, this.slowed * 0.3), dead: sim.dead }, worldDt));
 
     // Frozen zombies live through less time than you do.
     const theirs = dt * sim.powers.pace;

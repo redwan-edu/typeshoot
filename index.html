@@ -3,24 +3,37 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="data:," />
-    <title>TypeShoot</title>
-    <!-- The largest files for the start page. They begin to load while the program itself is still on its way. -->
-    <link rel="preload" as="fetch" crossorigin href="/assets/station/station.glb" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/station/reflections.webp" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/textures/worn_tile_floor_diff.webp" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/textures/worn_tile_floor_nor.webp" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/textures/worn_tile_floor_arm.webp" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/zombies/moves.bin" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/zombies/walker.glb" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/zombies/walker_colour.webp" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/zombies/walker_normal.webp" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/zombies/runner.glb" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/zombies/runner_colour.webp" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/zombies/runner_normal.webp" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/zombies/spitter.glb" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/zombies/spitter_colour.webp" />
-    <link rel="preload" as="fetch" crossorigin href="/assets/zombies/spitter_normal.webp" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <title>TypeShoot: the zombie shooter you play by typing</title>
+    <meta name="description" content="Zombies come out of the dark, each with a word on its forehead. Type it and your gun fires, one letter per shot. Free, in your browser." />
+    <!-- What other websites show when somebody shares the address. The picture needs its full address. -->
+    <link rel="canonical" href="https://typeshoot.doddlesoft.workers.dev/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="TypeShoot" />
+    <meta property="og:url" content="https://typeshoot.doddlesoft.workers.dev/" />
+    <meta property="og:title" content="TypeShoot: the zombie shooter you play by typing" />
+    <meta property="og:description" content="Zombies come out of the dark, each with a word on its forehead. Type it and your gun fires, one letter per shot. Free, in your browser." />
+    <meta property="og:image" content="https://typeshoot.doddlesoft.workers.dev/preview.jpg" />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta property="og:image:alt" content="The name TypeShoot in front of a dark subway platform full of zombies" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <!-- The largest files for the start page. They begin to load while the program itself is still on its way. Phones are asked first whether they have a keyboard. -->
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/station/station.glb" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/station/reflections.webp" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/textures/worn_tile_floor_diff.webp" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/textures/worn_tile_floor_nor.webp" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/textures/worn_tile_floor_arm.webp" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/zombies/moves.bin" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/zombies/walker.glb" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/zombies/walker_colour.webp" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/zombies/walker_normal.webp" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/zombies/runner.glb" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/zombies/runner_colour.webp" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/zombies/runner_normal.webp" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/zombies/spitter.glb" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/zombies/spitter_colour.webp" />
+    <link rel="preload" as="fetch" media="(any-pointer: fine)" crossorigin href="/assets/zombies/spitter_normal.webp" />
   </head>
   <body>
     <canvas id="view" aria-label="Game view"></canvas>
@@ -43,12 +56,12 @@
       <div id="ammo" role="img"></div>
       <div id="power" hidden><span></span><i></i></div>
       <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+      <div id="lesson" role="status" hidden></div>
       <div id="sign" role="status" hidden></div>
       <div id="current"></div>
     </div>
     <main id="screen"></main>
     <div id="sync" role="status" hidden></div>
-    <div id="human"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

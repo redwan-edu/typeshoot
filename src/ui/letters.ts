@@ -9,6 +9,8 @@ export function showWord(element: HTMLElement, word: string, typed: number): voi
         const span = document.createElement('span');
         // An ordinary space would collapse to nothing.
         span.textContent = letter === ' ' ? '\u00a0' : letter;
+        // You have to type it, so it shows.
+        if (letter === ' ') span.className = 'space';
         return span;
       }),
     );

@@ -1,7 +1,8 @@
 import { WEAPONS, WEAPON_KINDS, type WeaponKind } from '../config/weapons';
 import { Ambience } from './ambience';
 import { makeShot } from './gunshots';
-import { makeHall } from './hall';
+import { AS_LOUD, cutShort, makeHall } from './hall';
+import { slowly } from './slowly';
 import { Music, type MusicState } from './music';
 import type { Mark } from '../player/reload';
 import { speakers } from './speakers';
@@ -42,8 +43,22 @@ const HEAVY_METAL = [142, 263, 417, 733, 1183, 1920];
 const BOLTS = WEAPONS.blaster.shot;
 /** So many voices scream while the train goes by. */
 const SCREAMS = 30;
-/** Its sound has far more parts than can be made between two pictures. So many are made at a time. */
-const AT_ONCE = 5;
+/**
+ * A part of a sound that begins later than this is only made shortly before: whatever waits costs the computer nearly as
+ * much as what is heard. Long enough for a picture that takes its time. So many parts are made between two pictures.
+ */
+const AHEAD = 0.35;
+const AT_ONCE = 8;
+/** What could not be made in time is left out. */
+const TOO_LATE = 0.25;
+/** Seconds of sound missing within one second that are too many, and how thin the crowd gets at most. */
+const MISSED = 0.03;
+const LEAST_ROOM = 0.35;
+const SMALL = { cores: 4, room: 0.65 } as const;
+/** So many parts can be heard at the same time. When there are more, the quiet ones are left out: nobody would hear them. */
+const CROWDED = { from: 90, quiet: 0.13, full: 170 } as const;
+/** A voice is as much work as so many simple parts. */
+const VOICE = 6;
 /** So many different bangs per gun, so that no two shots in a row are the same. */
 const TAKES = 3;
 /** How loud each gun is, and how much of it comes back from the walls. */
@@ -53,7 +68,9 @@ const LOUD: Readonly<Record<WeaponKind, { near: number; hall: number }>> = {
   pistol: { near: 1.08, hall: 1.5 },
 };
 /** Everything else steps back for a moment when a shot is fired, as your ears do. */
-const DUCK = { to: 0.5, down: 0.008, up: 0.2 } as const;
+const DUCK = { to: 0.7, down: 0.008, up: 0.16 } as const;
+/** When a master is about to appear, music and station step back this far. Never to silence: that sounds like a mistake. */
+const HUSH = 0.32;
 
 /**
  * Every sound is made here from noise and tones, so there is nothing to download.
@@ -83,8 +100,12 @@ export class Sounds {
   private lastShot = 0;
   private beatIn = 0;
   private lastBreath = 0;
-  /** Parts of a long sound that are still to be made, one for each picture. */
-  private readonly waiting: (() => void)[] = [];
+  /** Parts of sounds that are still to be made, in the order they are heard. */
+  private readonly later: { readonly at: number; readonly make: (delay: number) => void }[] = [];
+  /** When each part that can be heard now, or soon, will have died away. */
+  private alive: number[] = [];
+  /** 1 is everything. Less on a computer that can't keep up: fewer parts at the same time. */
+  room = 1;
 
   constructor(private readonly context: BaseAudioContext, private readonly random: () => number = Math.random, to: AudioNode = context.destination) {
     const c = context;
@@ -94,7 +115,7 @@ export class Sounds {
     limit.ratio.value = 8;
     limit.attack.value = 0.002;
     limit.release.value = 0.16;
-    this.muffle = c.createBiquadFilter();
+    this.muffle = slowly(c.createBiquadFilter());
     this.muffle.type = 'lowpass';
     this.muffle.frequency.value = 20000;
     this.rest = c.createGain();
@@ -110,14 +131,18 @@ export class Sounds {
     const samples = this.noise.getChannelData(0);
     for (let i = 0; i < samples.length; i++) samples[i] = random() * 2 - 1;
 
-    const walls = this.buffer(...makeHall(c.sampleRate, random));
+    const hall = makeHall(c.sampleRate, random);
+    const walls = this.buffer(...hall);
+    // Only a gun is loud enough to hear the very end of the echo. For everything else it is cut short, which saves a lot of work.
+    const near = this.buffer(...cutShort(hall, c.sampleRate));
     const echo = c.createConvolver();
-    echo.buffer = walls;
+    echo.buffer = near;
     this.hall = c.createGain();
+    this.hall.gain.value = AS_LOUD;
     this.hall.connect(echo).connect(this.muffle);
-    this.ambience = new Ambience(c, walls, this.noise, random, this.behind);
+    this.ambience = new Ambience(c, near, this.noise, random, this.behind);
 
-    this.bangMuffle = c.createBiquadFilter();
+    this.bangMuffle = slowly(c.createBiquadFilter());
     this.bangMuffle.type = 'lowpass';
     this.bangMuffle.frequency.value = 20000;
     this.bangMuffle.connect(this.out);
@@ -145,7 +170,7 @@ export class Sounds {
     // Breathing is one endless hiss that is turned up and down.
     this.breath = c.createGain();
     this.breath.gain.value = 0;
-    this.breathTone = c.createBiquadFilter();
+    this.breathTone = slowly(c.createBiquadFilter());
     this.breathTone.type = 'bandpass';
     this.breathTone.frequency.value = 900;
     this.breathTone.Q.value = 0.9;
@@ -156,13 +181,13 @@ export class Sounds {
     this.out.gain.setTargetAtTime(value * value, this.context.currentTime, 0.03);
   }
 
-  /** Music and station fall silent for so many seconds. What they do to you is still heard. */
+  /** Music and station step back for so many seconds. What they do to you is heard as always. */
   hush(seconds: number): void {
     const { gain } = this.behind;
     const now = this.context.currentTime;
     gain.cancelScheduledValues(now);
-    gain.setTargetAtTime(0.012, now, 0.14);
-    gain.setTargetAtTime(1, now + seconds, 0.7);
+    gain.setTargetAtTime(HUSH, now, 0.14);
+    gain.setTargetAtTime(1, now + seconds, 0.4);
   }
 
   /** One of them, somewhere in the station. `far` is in metres: from a distance only the deep tones and the echo arrive. */
@@ -894,7 +919,6 @@ export class Sounds {
     this.hiss({ filter: 'bandpass', freq: 620, to: 430, q: 0.5, gain: 0.42, attack: here, decay: lasts + 1.2, into });
     this.hiss({ filter: 'bandpass', freq: 2300, to: 1500, q: 0.6, gain: 0.17, attack: here, decay: lasts + 0.6, into });
     for (const [freq, much] of [[2140, 0.04], [2710, 0.032], [3390, 0.022]] as const) this.tone({ freq: freq * 1.06, to: freq * 0.9, gain: much, attack: here + 0.3, decay: lasts, into });
-    // The rest follows in the next few pictures, in the order it is heard.
     const parts: { at: number; make: (delay: number) => void }[] = [];
     // Every carriage has two pairs of axles, and every axle finds the joints of the rails.
     const step = lasts / EXPRESS.carriages;
@@ -915,13 +939,7 @@ export class Sounds {
       this.tone({ freq: 190 + this.random() * 90, to: 90, gain: 0.4, attack: 0.001, decay: 0.06, delay, into });
       this.hiss({ filter: 'bandpass', freq: 900 + this.random() * 700, q: 1.6, gain: 0.4, attack: 0.001, decay: 0.04, delay, into });
     } });
-    parts.sort((a, b) => a.at - b.at);
-    while (parts.length) {
-      const few = parts.splice(0, AT_ONCE);
-      this.waiting.push(() => {
-        for (const { at, make } of few) make(Math.max(0, start + at - c.currentTime));
-      });
-    }
+    for (const { at, make } of parts) this.make(at, make);
     // The tunnel closes behind it.
     this.hiss({ filter: 'lowpass', freq: 900, to: 70, gain: 0.55, attack: 0.2, decay: 2.2, delay: gone, pan: -0.4, hall: 0.9 });
   }
@@ -1074,8 +1092,8 @@ export class Sounds {
 
   /** Called every frame. `breath` runs from -1, breathed out, to 1; `muffled` from 0 to 1. */
   update({ strikes, breath, muffled, dead }: { strikes: number; breath: number; muffled: number; dead: boolean }, dt: number): void {
-    this.waiting.shift()?.();
     const now = this.context.currentTime;
+    this.makeWhatIsDue(now);
     for (const { frequency } of [this.muffle, this.bangMuffle]) frequency.setTargetAtTime(20000 * (420 / 20000) ** muffled, now, 0.08);
     const flow = dt > 0 ? (breath - this.lastBreath) / dt : 0;
     this.lastBreath = breath;
@@ -1093,6 +1111,33 @@ export class Sounds {
       this.beatIn = 1.02 - 0.36 * hurt;
       this.heartbeat(0.35 + 0.45 * hurt);
     }
+  }
+
+  /** Makes a part of a sound: at once, or shortly before it is heard. */
+  private make(delay: number, make: (delay: number) => void): void {
+    const at = this.context.currentTime + delay;
+    let i = this.later.length;
+    while (i > 0 && this.later[i - 1]!.at > at) i--;
+    this.later.splice(i, 0, { at, make });
+  }
+
+  private makeWhatIsDue(now: number): void {
+    const { later } = this;
+    if (this.alive.length > 0) this.alive = this.alive.filter((ends) => ends > now);
+    for (let made = 0; made < AT_ONCE && later.length > 0 && later[0]!.at <= now + AHEAD; ) {
+      const { at, make } = later.shift()!;
+      if (now - at > TOO_LATE) continue;
+      make(Math.max(0, at - now));
+      made++;
+    }
+  }
+
+  /** Whether there is still room for a part this loud. Notes when it will have died away. */
+  private hasRoom(gain: number, ends: number, work = 1): boolean {
+    const { length } = this.alive;
+    if (length + work > CROWDED.full * this.room || (length >= CROWDED.from * this.room && gain < CROWDED.quiet)) return false;
+    for (let i = 0; i < work; i++) this.alive.push(ends);
+    return true;
   }
 
   /** Flesh. */
@@ -1123,7 +1168,7 @@ export class Sounds {
     level.gain.linearRampToValueAtTime(0.3, start + 0.03);
     level.gain.linearRampToValueAtTime(0.42, start + seconds - 0.006);
     level.gain.linearRampToValueAtTime(0, start + seconds);
-    const mouth = c.createBiquadFilter();
+    const mouth = slowly(c.createBiquadFilter());
     mouth.type = 'bandpass';
     mouth.Q.value = 1.4;
     mouth.frequency.setValueAtTime(1500, start);
@@ -1131,11 +1176,11 @@ export class Sounds {
     const side = c.createStereoPanner();
     side.pan.value = Math.max(-1, Math.min(1, pan));
     for (const [times, share] of [[1, 0.5], [1.02, 0.4], [1.5, 0.25]] as const) {
-      const voice = c.createOscillator();
+      const voice = slowly(c.createOscillator());
       voice.type = 'sawtooth';
       voice.frequency.setValueAtTime(610 * times, start);
       voice.frequency.exponentialRampToValueAtTime(1180 * times, start + seconds);
-      const shake = c.createOscillator();
+      const shake = slowly(c.createOscillator());
       shake.frequency.value = 61 * times;
       const depth = c.createGain();
       depth.gain.value = 95;
@@ -1164,22 +1209,25 @@ export class Sounds {
   }
 
   /** Air and voice, shaped by a mouth. */
-  private breathe({ delay = 0, seconds, pitch, mouth, air, rasp, gain, aside = 0, behind = 9000 }: Breath, pan: number, near: number, into: AudioNode = this.muffle): void {
+  private breathe(one: Breath, pan: number, near: number, into: AudioNode = this.muffle): void {
+    const { delay = 0, seconds, pitch, mouth, air, rasp, gain, aside = 0, behind = 9000 } = one;
+    if (delay > AHEAD) return this.make(delay, (delay) => this.breathe({ ...one, delay }, pan, near, into));
     const c = this.context;
     const start = c.currentTime + delay;
     const end = start + seconds * 1.12;
+    if (!this.hasRoom(gain * (0.18 + 0.82 * near), end, VOICE)) return;
     const level = c.createGain();
     level.gain.setValueAtTime(0, start);
     level.gain.linearRampToValueAtTime(gain * (0.18 + 0.82 * near), start + seconds * 0.28);
     level.gain.setValueAtTime(gain * (0.18 + 0.82 * near), start + seconds * 0.55);
     level.gain.exponentialRampToValueAtTime(gain * 0.001, end);
-    const dark = c.createBiquadFilter();
+    const dark = slowly(c.createBiquadFilter());
     dark.type = 'lowpass';
     dark.frequency.value = Math.min(behind, 900 * 9 ** near);
     const throat = c.createGain();
     // Two tones of the mouth, and a little of the chest underneath.
     [0, 1].forEach((i) => {
-      const f = c.createBiquadFilter();
+      const f = slowly(c.createBiquadFilter());
       f.type = 'bandpass';
       f.Q.value = i ? 5 : 3.2;
       f.frequency.setValueAtTime(mouth[0][i]!, start);
@@ -1188,19 +1236,19 @@ export class Sounds {
       share.gain.value = i ? 0.8 : 1.5;
       throat.connect(f).connect(share).connect(level);
     });
-    const chest = c.createBiquadFilter();
+    const chest = slowly(c.createBiquadFilter());
     chest.type = 'lowpass';
     chest.frequency.value = pitch[0] * 1.6;
     throat.connect(chest).connect(level);
 
     // It never holds a clean note: the pitch trembles, and the voice breaks up.
-    const shake = c.createOscillator();
+    const shake = slowly(c.createOscillator());
     shake.frequency.value = 19 + 17 * this.random();
     const depth = c.createGain();
     depth.gain.value = pitch[1] * 0.19 * rasp;
     shake.connect(depth);
     for (const [times, share] of [[1, 0.5], [1.012, 0.42]] as const) {
-      const voice = c.createOscillator();
+      const voice = slowly(c.createOscillator());
       voice.type = 'sawtooth';
       voice.frequency.setValueAtTime(pitch[0] * times, start);
       voice.frequency.linearRampToValueAtTime(pitch[1] * times, start + seconds * 0.38);
@@ -1237,12 +1285,13 @@ export class Sounds {
   private roar(seconds: number, freq: number, gain: number, pan: number): void {
     const c = this.context;
     const start = c.currentTime;
+    if (!this.hasRoom(gain, start + seconds * 1.2, VOICE)) return;
     const level = c.createGain();
     level.gain.setValueAtTime(0, start);
     level.gain.linearRampToValueAtTime(gain, start + seconds * 0.22);
     level.gain.setValueAtTime(gain, start + seconds * 0.6);
     level.gain.exponentialRampToValueAtTime(0.001, start + seconds * 1.15);
-    const mouth = c.createBiquadFilter();
+    const mouth = slowly(c.createBiquadFilter());
     mouth.type = 'bandpass';
     mouth.Q.value = 1.1;
     mouth.frequency.setValueAtTime(330, start);
@@ -1251,13 +1300,13 @@ export class Sounds {
     const side = c.createStereoPanner();
     side.pan.value = Math.max(-1, Math.min(1, pan));
     for (const [times, share] of [[1, 0.5], [1.013, 0.4], [0.5, 0.45]] as const) {
-      const voice = c.createOscillator();
+      const voice = slowly(c.createOscillator());
       voice.type = 'sawtooth';
       voice.frequency.setValueAtTime(freq * times * 0.8, start);
       voice.frequency.linearRampToValueAtTime(freq * times * 1.35, start + seconds * 0.3);
       voice.frequency.linearRampToValueAtTime(freq * times * 0.7, start + seconds * 1.15);
       // It never holds a clean note.
-      const shake = c.createOscillator();
+      const shake = slowly(c.createOscillator());
       shake.frequency.value = 23 + times * 6;
       const depth = c.createGain();
       depth.gain.value = freq * 0.16;
@@ -1273,14 +1322,18 @@ export class Sounds {
     mouth.connect(level).connect(side).connect(this.growl);
   }
 
-  private hiss({ filter, freq, to, q = 0.7, ...shape }: Hiss): void {
+  private hiss(one: Hiss): void {
+    const { filter, freq, to, q = 0.7, ...shape } = one;
+    const { delay = 0 } = shape;
+    if (delay > AHEAD) return this.make(delay, (delay) => this.hiss({ ...one, delay }));
     const c = this.context;
-    const start = c.currentTime + (shape.delay ?? 0);
+    const start = c.currentTime + delay;
     const long = (shape.attack ?? 0.002) + shape.decay;
+    if (!this.hasRoom(shape.gain, start + long * 1.4)) return;
     const source = c.createBufferSource();
     source.buffer = this.noise;
     source.loop = true;
-    const tone = c.createBiquadFilter();
+    const tone = slowly(c.createBiquadFilter());
     tone.type = filter;
     tone.Q.value = q;
     tone.frequency.setValueAtTime(freq, start);
@@ -1291,11 +1344,15 @@ export class Sounds {
     this.finish(tone, shape, start);
   }
 
-  private tone({ wave = 'sine', freq, to, glide, ...shape }: Tone): void {
+  private tone(one: Tone): void {
+    const { wave = 'sine', freq, to, glide, ...shape } = one;
+    const { delay = 0 } = shape;
+    if (delay > AHEAD) return this.make(delay, (delay) => this.tone({ ...one, delay }));
     const c = this.context;
-    const start = c.currentTime + (shape.delay ?? 0);
+    const start = c.currentTime + delay;
     const long = (shape.attack ?? 0.002) + shape.decay;
-    const source = c.createOscillator();
+    if (!this.hasRoom(shape.gain, start + long * 1.4)) return;
+    const source = slowly(c.createOscillator());
     source.type = wave;
     source.frequency.setValueAtTime(freq, start);
     if (to) source.frequency.exponentialRampToValueAtTime(to, start + (glide ?? long));
@@ -1348,17 +1405,30 @@ export class SoundPlayer {
   private musicLoudness = 0.5;
   private musicWanted = false;
   private ambienceLoudness = 0.6;
+  private asleep = false;
+  /** Seconds until the next look whether the computer keeps up, and how much sound was missing at the last one. */
+  private looksIn = 0;
+  private lost = 0;
 
-  /** Call from a key press or click. */
+  /** Call from every key press and click. */
   wake(): void {
+    this.asleep = false;
+    if (this.context?.state === 'running') return;
     if (!this.context) {
       try {
         this.context = new AudioContext({ latencyHint: 'interactive' });
       } catch {
         return; // no sound device: the game works without
       }
+      const { context } = this;
+      // A phone call or other headphones can stop the sound. It goes on as soon as the browser allows it.
+      context.onstatechange = () => {
+        if (!this.asleep && context.state !== 'running' && context.state !== 'closed') void context.resume();
+      };
       const to = speakers(this.context);
       this.sounds = new Sounds(this.context, Math.random, to);
+      // A small computer starts with fewer of them, instead of finding out in the middle of a fight.
+      if (navigator.hardwareConcurrency <= SMALL.cores) this.sounds.room = SMALL.room;
       this.sounds.volume = this.loudness;
       this.sounds.ambience.volume = this.ambienceLoudness;
       this.music = new Music(this.context, this.sounds.behind);
@@ -1370,11 +1440,13 @@ export class SoundPlayer {
 
   /** After `sleep`, if it has ever been awake. */
   wakeAgain(): void {
+    this.asleep = false;
     void this.context?.resume();
   }
 
   /** Silence while you are somewhere else. */
   sleep(): void {
+    this.asleep = true;
     void this.context?.suspend();
   }
 
@@ -1406,6 +1478,17 @@ export class SoundPlayer {
   /** Call every frame. */
   playMusic(state: MusicState, dt: number): void {
     if (this.music) this.safely(() => this.music!.update(state, dt));
+    this.looksIn -= dt;
+    if (this.looksIn > 0) return;
+    this.looksIn = 1;
+    this.keepUp();
+  }
+
+  /** Some browsers tell how much sound the computer didn't finish in time. Then fewer parts sound at once: better a thinner crowd than silence. */
+  private keepUp(): void {
+    const lost = (this.context as { playbackStats?: { underrunDuration: number } } | null)?.playbackStats?.underrunDuration ?? 0;
+    if (this.sounds && lost - this.lost > MISSED) this.sounds.room = Math.max(LEAST_ROOM, this.sounds.room * 0.7);
+    this.lost = lost;
   }
 
   private safely(what: () => void): void {

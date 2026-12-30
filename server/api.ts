@@ -7,6 +7,7 @@ import { BATCH, PERIODS, PLACES, type Bests, type DatedSettings, type Entry, typ
 import { ACCOUNT_PATHS, type Door, type User } from './door';
 import { acceptNickname } from './names';
 import { reachedBy } from '../src/config/levels';
+import { LETTERS_PER_WORD } from '../src/score/typingStats';
 import { impossible, readRun } from './rules';
 
 export type Row = Record<string, unknown>;
@@ -50,7 +51,7 @@ export async function handle(request: Request, services: Services): Promise<Resp
       return reply(await sync(request, user, db), 200, cookies);
     }
     if (asked === 'GET /api/leaderboard') {
-      await human(request, door);
+      // Everybody may read it, so nobody has to prove anything first.
       const { user, cookies } = await door.whoIs(request, false);
       return reply(await leaderboard(url.searchParams, user, db), 200, cookies);
     }
@@ -137,11 +138,11 @@ async function sync(request: Request, user: User | null, db: Database): Promise<
       refused[typeof id === 'string' ? id.slice(0, 36) : `${i}`] = problem!;
       return;
     }
-    const { letters, typos, typingTime } = run;
+    const { letters, typos, clean = letters, typingTime } = run;
     good.push({
       id: run.id, difficulty: run.difficulty, score: run.score, kills: run.kills, best_combo: run.bestCombo,
       duration: run.duration, missed: run.missed, version: run.version, played_at: run.playedAt / 1000,
-      wpm: typingTime === 0 ? 0 : letters / 5 / (typingTime / 60), accuracy: letters / (letters + typos), tier: reachedBy(run.kills).level,
+      wpm: typingTime === 0 ? 0 : clean / LETTERS_PER_WORD / (typingTime / 60), accuracy: letters / (letters + typos), tier: reachedBy(run.kills).level,
     });
   });
   if (good.length > 0) {

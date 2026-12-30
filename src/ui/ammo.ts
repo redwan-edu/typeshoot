@@ -3,8 +3,8 @@ import type { Magazines } from '../core/magazines';
 import { write } from './radar';
 
 /** At most this share of a magazine is little, and then very little. */
-const LOW = 1 / 3;
-const LAST = 0.15;
+const LOW = 0.2;
+const LAST = 0.1;
 
 /** The rounds in the gun you hold, bottom right: how many are left, out of how many, and a bar that fills up again during a reload. */
 export class Ammo {

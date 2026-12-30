@@ -84,6 +84,13 @@ describe('runs', () => {
     expect(saved!.accuracy).toBeCloseTo(240 / 252, 4);
   });
 
+  it('count only the letters that were right at the first try, as the results screen does', async () => {
+    await server.player({ runs: [aRun({ clean: 200 })] });
+    const [saved] = (await server.pg.query('select wpm, accuracy from runs')).rows as Record<string, unknown>[];
+    expect(saved!.wpm).toBeCloseTo(200 / 5 / (100 / 60), 3);
+    expect(saved!.accuracy).toBeCloseTo(240 / 252, 4);
+  });
+
   it('are refused when they are impossible, and the others still count', async () => {
     const fake = aRun({ score: 5_000_000 });
     const good = aRun();
@@ -197,11 +204,14 @@ describe('misuse', () => {
     expect([await server.count('players'), server.passedOn]).toEqual([1, []]);
   });
 
-  it('by programs is turned away, until Turnstile has seen a person', async () => {
+  it('of an account is turned away, until Turnstile has seen a person. Nothing else asks for that', async () => {
     const robot = (address: string, options = {}) => server.fetch(address, options, '');
-    for (const answer of [await robot('/api/leaderboard?difficulty=normal&period=all'), await robot('/api/auth/sign-in/email', { method: 'POST', body: '{}' })]) {
-      expect([answer.status, await answer.json()]).toEqual([403, { error: 'human' }]);
+    for (const [path, method] of Object.entries(ACCOUNT_PATHS)) {
+      if (method === 'GET' || path === 'sign-out') continue;
+      const answer = await robot(`/api/auth/${path}`, { method, body: '{}' });
+      expect([answer.status, await answer.json()], path).toEqual([403, { error: 'human' }]);
     }
+    expect((await robot('/api/leaderboard?difficulty=normal&period=all')).status).toBe(200);
     expect(server.passedOn).toEqual([]);
     // Whoever is in can always get out.
     expect((await robot('/api/auth/sign-out', { method: 'POST', body: '{}' })).status).toBe(200);

@@ -53,7 +53,7 @@ export const ACCOUNT_PATHS: Readonly<Record<string, 'GET' | 'POST'>> = {
   'email-otp/reset-password': 'POST',
 };
 
-const ACTION = 'landing';
+const ACTION = 'account';
 const PASS = '__Host-typeshoot-human';
 /** Hours a pass is good for. */
 const PASS_LASTS = 12;

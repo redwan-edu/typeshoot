@@ -23,18 +23,66 @@ function typed(...what: { word: string; keys: string; gap?: number; first?: numb
 const about = (report: ReturnType<typeof typingReport>, letter: string) => report.letters.find((l) => l.letter === letter)!;
 
 describe('the speeds', () => {
-  it('counts right letters, all keys, and only what is inside a word', () => {
-    // 0.5 + 9 x 0.2 seconds for each of them, with one wrong key: 9 right letters.
+  it('counts letters right at the first try, all keys, and only what is inside a word', () => {
+    // 9 x 0.2 seconds for each of them, with one wrong key, and 0.5 to find the second.
     const report = typingReport(typed({ word: 'subterran', keys: 'subtErran'.replace('E', 'Xe') }, { word: 'graveyard', keys: 'gravEyard'.replace('E', 'Xe') }));
-    const seconds = 2 * (0.5 + 9 * 0.2);
+    const seconds = 0.5 + 18 * 0.2;
     expect(report.right).toBe(18);
     expect(report.wrong).toBe(2);
-    expect(report.speed).toBeCloseTo(18 / 5 / (seconds / 60), 5);
+    // The letter you mistyped in each of them doesn't count, although you put it right.
+    expect(report.speed).toBeCloseTo(16 / 5 / (seconds / 60), 5);
     expect(report.raw).toBeCloseTo(20 / 5 / (seconds / 60), 5);
     // Five letters a second are 60 words per minute.
     expect(report.flowing).toBeCloseTo(60, 5);
     expect(report.accuracy).toBeCloseTo(0.9, 5);
     expect(report.finding).toBeCloseTo(0.5, 5);
+  });
+
+  it('counts nothing of a word that was never finished, but the time it took', () => {
+    const finished = typed({ word: 'graveyard', keys: 'graveyard' });
+    const alone = finished.speed;
+    expect(alone).toBeCloseTo(9 / 5 / ((8 * 0.2) / 60), 5);
+    const both = typed({ word: 'graveyard', keys: 'graveyard' }, { word: 'subway', keys: 'subwa', first: 0.6 });
+    expect(both.counted).toBe(9);
+    expect(both.correct).toBe(14);
+    expect(both.speed).toBeCloseTo(9 / 5 / ((8 * 0.2 + 0.6 + 4 * 0.2) / 60), 5);
+    expect(typingReport(both).speed).toBe(both.speed);
+  });
+
+  it('is next to nothing for someone who hits every key until one fits', () => {
+    // Four wrong keys before each right one, ten keys a second.
+    const word = 'graveyard';
+    const stats = typed(...Array.from({ length: 5 }, () => ({ word, keys: [...word].map((c) => `QQQQ${c}`).join(''), gap: 0.1, first: 0.1 })));
+    expect(stats.correct).toBe(45);
+    expect(stats.speed).toBe(0);
+    expect(typingReport(stats)).toMatchObject({ speed: 0, best: 0 });
+    expect(stats.accuracy).toBeCloseTo(0.2, 5);
+  });
+
+  it('begins with your first key, and counts two seconds of a pause at most', () => {
+    const stats = new TypingStats();
+    const word = { text: 'abcdefghij' };
+    for (let i = 0; i < 80; i++) stats.pass(0.1, true);
+    [...word.text].forEach((_, i) => {
+      if (i > 0) for (let t = 0; t < (i === 5 ? 90 : 2); t++) stats.pass(0.1, true);
+      stats.hit(word, i);
+    });
+    expect(stats.counting).toBeCloseTo(8 * 0.2 + 2, 5);
+    expect(stats.speed).toBeCloseTo(10 / 5 / ((8 * 0.2 + 2) / 60), 5);
+    // Whoever types one word and rests gets no better by it.
+    expect(typingReport(stats).best).toBeCloseTo(stats.speed, 5);
+  });
+
+  it('counts the space like any other key', () => {
+    const stats = typed({ word: 'keep', keys: 'keep', gap: 0.1 });
+    const sentence = { text: 'or lose them' };
+    [...sentence.text].forEach((c, i) => (stats.pass(0.1, true), c === ' ' && i === 2 && stats.miss(sentence, i, 'l'), stats.hit(sentence, i)));
+    expect(stats.counted).toBe(4 + 11);
+    const report = typingReport(stats);
+    expect(about(report, ' ')).toMatchObject({ times: 3, wrong: 1, instead: [{ letter: 'l', times: 1 }] });
+    // It belongs to no hand, and is not one of your weak letters.
+    expect(report.hands.right! + report.hands.left!).toBe(2);
+    expect(stats.worst()).toEqual([]);
   });
 
   it('leaves out the time in which there was nothing to type', () => {

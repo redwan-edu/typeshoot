@@ -2,10 +2,12 @@ import { COMBO_COLOURS } from '../config/comboColours';
 import { POWERS, STRIKES } from '../config/tuning';
 import { WEAPONS, WEAPON_KINDS, type WeaponKind } from '../config/weapons';
 import type { GameEvent, Simulation } from '../core/simulation';
+import { Training } from '../core/training';
 import { Ammo } from './ammo';
 import { icon } from './icons';
 import { KillFeed } from './killFeed';
 import { showWord } from './letters';
+import { LessonCard } from './lessonCard';
 import { LevelSign } from './levelSign';
 import { Radar, write } from './radar';
 import { Ruler } from './ruler';
@@ -29,6 +31,7 @@ export class Hud {
   private readonly levelCount = this.level.querySelector('small')!;
   private readonly levelsCleared = this.level.querySelector('em')!;
   private readonly sign = new LevelSign(byId('sign'));
+  private readonly lesson = new LessonCard(byId('lesson'));
   private readonly score = byId('score');
   private readonly combo = byId('combo');
   private readonly comboLevel = this.combo.querySelector('b')!;
@@ -52,7 +55,7 @@ export class Hud {
   private run: Simulation | null = null;
   /** Where the parts of the display are now, so that no word hides behind them. */
   panels: Panel[] = [];
-  private readonly parts = ['vitals', 'profile', 'weapons', 'radar', 'ruler', 'ammo'].map(byId);
+  private readonly parts = ['vitals', 'profile', 'weapons', 'radar', 'ruler', 'ammo', 'lesson'].map(byId);
 
   constructor() {
     this.root.style.setProperty('--icons', `url("${import.meta.env.BASE_URL}assets/weapon/icons.webp")`);
@@ -99,6 +102,7 @@ export class Hud {
   }
 
   handle(event: GameEvent, sim: Simulation): void {
+    if (!(sim instanceof Training)) this.lesson.handle(event);
     if (event.type === 'misfire') {
       this.current.classList.add('misfire');
       setTimeout(() => this.current.classList.remove('misfire'), 120);
@@ -112,7 +116,13 @@ export class Hud {
       this.run = sim;
       this.feed.clear();
       this.sign.hide();
+      this.lesson.clear();
+      // Only what you are learning about can be seen.
+      this.root.classList.toggle('training', sim instanceof Training);
     }
+    this.lesson.update(sim, dt);
+    const step = sim instanceof Training ? sim.step : null;
+    this.health.classList.toggle('told', step === 'ready');
     const left = STRIKES.max - sim.strikes;
     this.marks.forEach((mark, i) => mark.classList.toggle('lost', i >= left));
     this.health.classList.toggle('low', left === 2);
@@ -135,7 +145,7 @@ export class Hud {
     this.shownCombo = combo;
 
     this.listed = Math.max(0, this.listed - dt);
-    const shown = !sim.dead && (this.listing || this.listed > 0);
+    const shown = !sim.dead && (this.listing || this.listed > 0 || step === 'weapon');
     if (this.weapons.classList.toggle('shown', shown) !== this.named) {
       this.named = shown;
       this.look();

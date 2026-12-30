@@ -155,7 +155,7 @@ describe('Ctrl and Alt', () => {
   function keyboard() {
     const state = { up: false, letters: '', steps: [] as number[], playing: true, listed: false, kept: 0 };
     listenToKeyboard({
-      letter: (l) => (state.letters += l), release: () => {}, pause: () => {}, confirm: () => {}, direction: () => {},
+      letter: (l) => ((state.letters += l), state.playing), release: () => {}, pause: () => {}, confirm: () => {}, direction: () => {},
       scope: (up = !state.up) => (state.up = up),
       weapon: (step) => (state.steps.push(step), state.playing), pick: (index) => void state.steps.push(index), weaponsShown: (shown) => (state.listed = shown),
     });

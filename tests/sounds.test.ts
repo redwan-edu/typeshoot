@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { Music } from '../src/audio/music';
-import { Sounds } from '../src/audio/sounds';
+import { SoundPlayer, Sounds } from '../src/audio/sounds';
 import { bend } from '../src/audio/speakers';
 import { BAR, LAYERS, LEAD, fileOf, levels, longOf, type LayerName, type ThemeName } from '../src/audio/score';
 import { Chorus } from '../src/audio/voices';
@@ -42,82 +42,130 @@ function context(): BaseAudioContext {
 }
 
 describe('sounds', () => {
-  const sounds = new Sounds(context());
+  const audio = context() as unknown as { currentTime: number };
+  const sounds = new Sounds(audio as unknown as BaseAudioContext);
+  const calm = { strikes: 0, breath: 0, muffled: 0, dead: false };
+  /** Lets time go by, picture by picture. */
+  const listen = (seconds: number) => {
+    for (let t = 0; t < seconds; t += 1 / 30) {
+      audio.currentTime += 1 / 30;
+      sounds.update(calm, 0);
+    }
+  };
+  /** Plays every sound to its end, so that its later parts are made too. */
+  const patient = new Proxy(sounds, {
+    get: (_, name) => {
+      const what: unknown = Reflect.get(sounds, name);
+      if (typeof what !== 'function') return what;
+      return (...details: unknown[]) => {
+        what.apply(sounds, details);
+        do listen(0.4);
+        while (sounds['later'].length > 0);
+      };
+    },
+    set: (_, name, value) => Reflect.set(sounds, name, value),
+  });
   const levels = [0, 1e-9, 0.3, 1, 1.6];
   const sides = [-1, 0, 1];
 
   it.each(levels)('can be played at strength %d, from anywhere', (level) => {
     for (const side of sides) {
-      for (const floor of ['metal', 'water'] as const) sounds.step(floor, level, side);
-      sounds.stomp(level, side);
+      for (const floor of ['metal', 'water'] as const) patient.step(floor, level, side);
+      patient.stomp(level, side);
       for (const weapon of WEAPON_KINDS) {
-        sounds.shot(weapon, Math.min(1, level), level === 1, side);
-        sounds.draw(weapon);
-        for (const step of ['release', 'out', 'in', 'back', 'forward', 'reset'] as const) sounds.reload(weapon, step);
+        patient.shot(weapon, Math.min(1, level), level === 1, side);
+        patient.draw(weapon);
+        for (const step of ['release', 'out', 'in', 'back', 'forward', 'reset'] as const) patient.reload(weapon, step);
       }
-      sounds.thud(level, side);
-      sounds.levelBegins();
-      sounds.levelCleared();
-      for (const once of ['swipe', 'snarl', 'claw', 'pounce', 'burst', 'chain', 'canister', 'rupture', 'split', 'tear', 'cave', 'wave', 'plunge', 'taken', 'knee', 'ash', 'rears', 'splat', 'breach', 'erupts'] as const) sounds[once](side);
-      sounds.retch(level, side);
-      sounds.swells(0.2 + level, side);
-      for (const kind of Object.keys(ZOMBIES) as ZombieKind[]) (sounds.dies(kind, side), sounds.wounded(kind, 2, side), sounds.voice(kind, side, level * 14), sounds.master(kind));
-      sounds.clank(level, side);
-      sounds.jolt(level, side);
-      sounds.quake(0.5 + level * 6);
-      sounds.current(0.1 + level, 0.5 + level * 5);
-      sounds.surge(0.5 + level, side);
-      for (const steel of [false, true]) sounds.fall(level, steel, side, 0.5 + level * 12);
-      sounds.lampOut(side);
-      for (const kind of ['spit', 'lunge', 'swing'] as const) (sounds.warning(kind, side), sounds.land(kind, side));
+      patient.thud(level, side);
+      patient.levelBegins();
+      patient.levelCleared();
+      for (const once of ['swipe', 'snarl', 'claw', 'pounce', 'burst', 'chain', 'canister', 'rupture', 'split', 'tear', 'cave', 'wave', 'plunge', 'taken', 'knee', 'ash', 'rears', 'splat', 'breach', 'erupts'] as const) patient[once](side);
+      patient.retch(level, side);
+      patient.swells(0.2 + level, side);
+      for (const kind of Object.keys(ZOMBIES) as ZombieKind[]) (patient.dies(kind, side), patient.wounded(kind, 2, side), patient.voice(kind, side, level * 14), patient.master(kind));
+      patient.clank(level, side);
+      patient.jolt(level, side);
+      patient.quake(0.5 + level * 6);
+      patient.current(0.1 + level, 0.5 + level * 5);
+      patient.surge(0.5 + level, side);
+      for (const steel of [false, true]) patient.fall(level, steel, side, 0.5 + level * 12);
+      patient.lampOut(side);
+      for (const kind of ['spit', 'lunge', 'swing'] as const) (patient.warning(kind, side), patient.land(kind, side));
     }
-    sounds.charge(Math.min(1, level));
-    sounds.shieldUp();
-    sounds.shieldHit(level - 1);
-    sounds.shieldDown();
-    sounds.clatter(level);
-    sounds.heartbeat(level);
-    for (const strikes of [1, 2, 3, 4, 5]) sounds.strike(strikes);
-    sounds.gasp(Math.min(1, level));
-    sounds.lastGasp();
-    sounds.vomit(0.3 + level);
-    sounds.choke();
-    sounds.drowned();
-    sounds.mob();
-    for (const up of [true, false]) sounds.scope(up);
-    sounds.misfire();
-    sounds.shockwave();
-    sounds.spree();
-    sounds.slow(0.5 + level);
-    sounds.blast(0.3 + level);
-    sounds.express(0.3 + level, 1 + level);
-    sounds.splash();
-    for (const line of [0, 1, 6]) sounds.tally(line);
-    for (const chosen of [true, false]) sounds.menu(chosen);
-    sounds.board();
-    sounds.hush(level);
-    sounds.ambience.train(6 + level);
-    for (const side of sides) (sounds.ambience.sparks(side), sounds.ambience.drip(3, side, level * 12));
-    sounds.ambience.volume = Math.min(1, level);
-    sounds.volume = Math.min(1, level);
+    patient.charge(Math.min(1, level));
+    patient.shieldUp();
+    patient.shieldHit(level - 1);
+    patient.shieldDown();
+    patient.clatter(level);
+    patient.heartbeat(level);
+    for (const strikes of [1, 2, 3, 4, 5]) patient.strike(strikes);
+    patient.gasp(Math.min(1, level));
+    patient.lastGasp();
+    patient.vomit(0.3 + level);
+    patient.choke();
+    patient.drowned();
+    patient.mob();
+    for (const up of [true, false]) patient.scope(up);
+    patient.misfire();
+    patient.shockwave();
+    patient.spree();
+    patient.slow(0.5 + level);
+    patient.blast(0.3 + level);
+    patient.express(0.3 + level, 1 + level);
+    patient.splash();
+    for (const line of [0, 1, 6]) patient.tally(line);
+    for (const chosen of [true, false]) patient.menu(chosen);
+    patient.board();
+    patient.hush(level);
+    patient.ambience.train(6 + level);
+    for (const side of sides) (patient.ambience.sparks(side), patient.ambience.drip(3, side, level * 12));
+    patient.ambience.volume = Math.min(1, level);
+    patient.volume = Math.min(1, level);
   });
 
-  it('make the train in small portions, so that no picture has to wait for it', () => {
-    const calm = { strikes: 0, breath: 0, muffled: 0, dead: false };
-    for (let i = 0; i < 90; i++) sounds.update(calm, 0);
+  it('make the train in small portions, each shortly before it is heard', () => {
+    listen(8);
     let before = started;
     sounds.express(0.5, 3);
     const portions = [started - before];
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 180; i++) {
       before = started;
-      sounds.update(calm, 0);
+      listen(1 / 30);
       portions.push(started - before);
     }
+    const made = (from: number, to: number) => portions.slice(from, to).reduce((sum, n) => sum + n, 0);
     expect(Math.max(...portions)).toBeLessThan(45);
-    // The horn and the wheels come at once, and all of it is there in a third of a second.
-    expect(portions[0]).toBeGreaterThan(10);
-    expect(portions.slice(20)).toEqual(portions.slice(20).map(() => 0));
-    expect(portions.reduce((sum, n) => sum + n, 0)).toBeGreaterThan(150);
+    // The horn and the wheels come at once, the rest as the train goes by.
+    expect(portions[0]).toBeGreaterThan(5);
+    expect(made(0, 200)).toBeGreaterThan(150);
+    expect(made(0, 30)).toBeLessThan(0.6 * made(0, 200));
+  });
+
+  it('stay few enough for a slow computer, however much happens, and the loud ones are never missing', () => {
+    const most = (room: number) => {
+      listen(12);
+      sounds.room = room;
+      let most = 0;
+      sounds.express(0.4, 3);
+      sounds.quake(4);
+      for (let i = 0; i < 90; i++) {
+        if (i % 6 === 0) sounds.rears(0);
+        listen(1 / 30);
+        most = Math.max(most, sounds['alive'].length);
+      }
+      const before = started;
+      sounds.shot('pistol', 0, false, 0);
+      expect(started).toBeGreaterThan(before);
+      return most;
+    };
+    const all = most(1);
+    expect(all).toBeGreaterThan(80);
+    expect(all).toBeLessThanOrEqual(170);
+    expect(most(0.35)).toBeLessThanOrEqual(60);
+    sounds.room = 1;
+    listen(12);
+    expect(sounds['alive']).toEqual([]);
   });
 
   it('breathe, beat and muffle through a whole run', () => {
@@ -129,6 +177,52 @@ describe('sounds', () => {
     const before = started;
     for (let t = 0; t < 90; t += 0.1) sounds.ambience.update({ lamp: Math.abs(Math.sin(t)), muffled: t > 60 ? 1 : 0 }, 0.1);
     expect(started - before).toBeGreaterThan(8);
+  });
+});
+
+describe('the sound of the game', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const setUp = () => {
+    const audio = Object.assign(context(), {
+      state: 'suspended', playbackStats: { underrunDuration: 0 }, onstatechange: () => {},
+      resume: vi.fn(async () => void (audio.state = 'running')),
+      suspend: vi.fn(async () => void (audio.state = 'suspended')),
+    }) as unknown as { state: string; playbackStats: { underrunDuration: number }; onstatechange(): void; resume: Mock; suspend: Mock };
+    vi.stubGlobal('AudioContext', function () { return audio; });
+    vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
+    const player = new SoundPlayer();
+    player.wake();
+    return { audio, player };
+  };
+
+  it('goes on by itself when something else has stopped it, and stays off while you are away', () => {
+    const { audio, player } = setUp();
+    expect(audio.state).toBe('running');
+    audio.state = 'interrupted';
+    audio.onstatechange();
+    expect(audio.state).toBe('running');
+    player.sleep();
+    audio.onstatechange();
+    expect(audio.state).toBe('suspended');
+    player.wake();
+    expect(audio.state).toBe('running');
+  });
+
+  it('gets thinner on a computer that does not keep up, and is never silent', () => {
+    const { audio, player } = setUp();
+    const room = () => player['sounds']!.room;
+    const play = (seconds: number, lost: number) => {
+      for (let t = 0; t < seconds; t += 0.1) {
+        audio.playbackStats.underrunDuration += lost * 0.1;
+        player.playMusic({ theme: null, heat: 0, muffled: 0 }, 0.1);
+      }
+    };
+    play(10, 0.001);
+    expect(room()).toBe(1);
+    play(3, 0.2);
+    expect(room()).toBeLessThan(0.75);
+    play(60, 0.5);
+    expect(room()).toBeGreaterThan(0.3);
   });
 });
 

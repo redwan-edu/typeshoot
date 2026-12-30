@@ -141,13 +141,13 @@ Eight kinds, and they come together.
 
 Change between them at any moment, even in the middle of a word. A full gun is faster than a reload.
 
-<img src="media/guns.webp" width="100%" alt="Three guns: sniper rifle with 30 rounds, laser rifle with 45 rounds, pistol with 18 rounds.">
+<img src="media/guns.webp" width="100%" alt="Three guns: sniper rifle with 90 rounds, laser rifle with 135 rounds, pistol with 63 rounds.">
 
 ## Controls
 
 | Action | Input |
 |---|---|
-| Shoot | Type the word on a forehead |
+| Shoot | Type the word on a forehead. The Conductor speaks in sentences: type the spaces too |
 | Raise the shield | Type the short word above the yellow mark |
 | Slide left or right | <kbd>←</kbd> <kbd>→</kbd> |
 | Change guns | <kbd>Tab</kbd>, mouse wheel, or <kbd>Alt</kbd> + <kbd>1</kbd> to <kbd>3</kbd> |

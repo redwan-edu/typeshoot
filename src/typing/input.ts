@@ -1,6 +1,6 @@
 export interface InputHandlers {
-  /** `at` is the moment the key went down, in milliseconds. */
-  letter(letter: string, at: number): void;
+  /** A letter, or a space. `at` is the moment the key went down, in milliseconds. Returns whether you are playing. */
+  letter(letter: string, at: number): boolean;
   release(): void;
   pause(): void;
   confirm(): void;
@@ -72,8 +72,13 @@ export function listenToKeyboard(handlers: InputHandlers): { reset(): void } {
       handlers.pick(Number(digit) - 1);
       return;
     }
-    const letter = e.altKey ? /^Key([A-Z])$/.exec(e.code)?.[1] : /^[a-z]$/i.exec(e.key)?.[0];
-    if (letter) handlers.letter(letter.toLowerCase(), e.timeStamp);
+    // In the menus it presses the button you have chosen, as usual.
+    if (e.key === ' ' && e.target instanceof HTMLElement && e.target.closest('button, a')) return;
+    const letter = e.key === ' ' ? ' ' : e.altKey ? /^Key([A-Z])$/.exec(e.code)?.[1] : /^[a-z]$/i.exec(e.key)?.[0];
+    if (letter) {
+      // Outside the game, the space still turns the page.
+      if (!handlers.letter(letter.toLowerCase(), e.timeStamp) && letter === ' ') return;
+    }
     else if (e.key === 'Backspace') handlers.release();
     else if (e.key === 'Escape') handlers.pause();
     // A focused button or link already handles Enter itself.
