@@ -951,7 +951,7 @@ Secrets are stored at Cloudflare, never in the project. `.env.local` holds only 
 - [x] Signing in restores progress in a different browser
 - [x] Fake or impossible scores are rejected in tests
 - [x] No secret keys appear in the published game files
-- [ ] The same works with the real database at Neon and the server at Cloudflare
+- [x] The same works with the real database at Neon and the server at Cloudflare: signed in with Google and with an email code on the published game, and the run arrived
 
 Still open, needs you:
 
@@ -1116,8 +1116,8 @@ If you leave these alone, I'll build the default.
 - [x] The fifth hit always ends the run
 - [x] Every word is readable when it needs typing
 - [x] Performance targets are met (Firefox still to be tested. Without a graphics card it drops below 30 while The Hive is there)
-- [ ] Scores sync correctly and offline play works (tested on this computer, not yet online)
-- [ ] Every model, texture and sound is licensed and credited (all are credited in the game. One is open: the laser rifle is fan art of a design from the Fallout games, so its artist's licence may not be enough. Decide before publishing)
+- [x] Scores sync correctly and offline play works
+- [ ] Every model, texture and sound is licensed and credited (all are credited in the game. One is open: the laser rifle is fan art of a design from the Fallout games, so its artist's licence may not be enough. Not decided yet)
 
 ## C4. After version 1 [Added]
 
