@@ -1,3 +1,4 @@
+import { readFile } from '../data/files';
 import { LAYERS, LEAD, fileOf, levels, longOf, sceneOf, type LayerName, type Scene, type ThemeName } from './score';
 
 export interface MusicState {
@@ -42,11 +43,7 @@ const RESTS = 4;
 /** Samples per second of the recordings. Nothing is gained by more, and it saves memory. */
 const RATE = 32000;
 
-const fetchLayer: Loader = async (name) => {
-  const answer = await fetch(fileOf(name));
-  if (!answer.ok) throw new Error(`${fileOf(name)}: ${answer.status}`);
-  return new OfflineAudioContext(2, 1, RATE).decodeAudioData(await answer.arrayBuffer());
-};
+const fetchLayer: Loader = async (name) => new OfflineAudioContext(2, 1, RATE).decodeAudioData(await readFile(fileOf(name), (answer) => answer.arrayBuffer()));
 
 /** Plays the score: layers that always run side by side, turned up and down by what happens. */
 export class Music {

@@ -38,6 +38,8 @@ export class Screens {
   pageOpen = false;
   /** Paused in the middle of a run. */
   private running = false;
+  /** The game could not be loaded. */
+  private broken = false;
   private redraw = () => {};
   private tunnel: Tunnel | null = null;
 
@@ -54,6 +56,8 @@ export class Screens {
   }
 
   loading(done: number): void {
+    // Other files still arrive after one is lost for good.
+    if (this.broken) return;
     let bar = this.root.querySelector('progress');
     if (!bar) {
       this.tunnel ??= new Tunnel(this.still);
@@ -77,6 +81,7 @@ export class Screens {
   }
 
   failed(): void {
+    this.broken = true;
     this.tunnel?.arrive();
     this.root.replaceChildren();
     this.add('h1', 'Could not load the station').className = 'small';

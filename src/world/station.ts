@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { QUALITY, pixelRatioFor, type Quality } from '../config/quality';
 import { EXPRESS, TRACK } from '../config/tuning';
+import { readFile } from '../data/files';
 import { ASSETS, type Assets, type Textures } from './assets';
 import { Atmosphere, type Lamp } from './atmosphere';
 import { Barricade } from './barricade';
@@ -395,11 +396,7 @@ const lightOf = (atlas: string) => loadLightMap(['steady', 'flicker', 'train', '
 /** Packs up to four light maps into the red, green, blue and alpha of a single texture. */
 export async function loadLightMap(files: readonly string[]): Promise<THREE.Texture> {
   const images = await Promise.all(
-    files.map(async (file) => {
-      const response = await fetch(ASSETS + file);
-      if (!response.ok) throw new Error(`Could not load the light map ${file}`);
-      return createImageBitmap(await response.blob(), { colorSpaceConversion: 'none' });
-    }),
+    files.map(async (file) => createImageBitmap(await readFile(ASSETS + file, (answer) => answer.blob()), { colorSpaceConversion: 'none' })),
   );
   const { width, height } = images[0]!;
   const canvas = new OffscreenCanvas(width, height);

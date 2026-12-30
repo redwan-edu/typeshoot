@@ -1,6 +1,6 @@
 # TypeShoot: Product Requirements Document
 
-**Status:** Draft 11. Phases 1 to 9 approved, with phase 9 running on this computer only. Phase 10 is built. New since then, at your request: **a reload that never interrupts a kill, and half as many rounds again** (A4, 3.4), **a plain round counter** instead of the hologram (3.5), **only the number when a level begins** (3.5), and **two tracks, with a train full of zombies in a wave of blue electric light that sweeps The Conductor's body away, all in slow motion** (2.1, 8.3, 8.4). Ready for your approval. Nothing is online yet
+**Status:** Draft 12. Phases 1 to 9 approved, phase 10 is built. **The game is online** at https://typeshoot.doddlesoft.workers.dev, hosted at Cloudflare, with the database and accounts at Neon. New: **accounts with Google or email** for the leaderboards, while playing stays free (9.2), and **a check against bots** on arrival (9.6)
 **Platform:** Desktop web browser, physical keyboard required
 **Mode:** Single player
 
@@ -1040,6 +1040,8 @@ Measured on this computer (28 and 29 December 2026) at 1920 × 1080 with ten zom
 | Standing still during the opening | Not noticeable | 0.7 seconds in total on the first visit, the longest 0.15. It was 6.8 and 2.7. After that 0.1 in total |
 | Browsers | Current Chrome, Edge and Firefox | Edge. Chrome is built on the same engine. **Firefox isn't tested yet:** it isn't installed here |
 
+**Broken connections [Added]:** a file that is lost on its way is asked for again, up to three times. Only then the game says that it could not load, and offers to try again.
+
 The start page only waits for what it shows. The guns, the other zombies, the masters and the music come in the background. If you press Start before your gun is ready, the button says so and the run begins by itself.
 
 ### 10.6 Final testing and release
@@ -1048,7 +1050,7 @@ The start page only waits for what it shows. The guns, the other zombies, the ma
 - [x] A 30-minute session: two full runs and most of a third, about 500 kills, no errors. It stayed between 74 and 124 frames per second, memory stayed at 19 to 26 MB, and nothing keeps piling up. The only stutters (21 frames slower than a tenth of a second) came in the first 6 minutes, while other tests ran on the same computer
 - [x] Slow, average and fast typists on every difficulty: see the table
 - [ ] A full run in Firefox
-- [ ] Publishing to a web address, after you approve it
+- [x] Publishing to a web address: https://typeshoot.doddlesoft.workers.dev
 
 The middle result of eleven simulated runs each, with the sniper rifle, measured again with the new magazines and reload rules:
 

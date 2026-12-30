@@ -20,6 +20,9 @@ import { TitleShow } from './world/titleShow';
 import { graphicsChip, guessQuality, rememberQuality, rememberedQuality } from './world/chip';
 import { View } from './world/view';
 
+// The address also works without encryption, but signing in doesn't.
+if (location.protocol === 'http:' && /[a-z]\.[a-z]+$/.test(location.hostname)) location.replace(location.href.replace('http:', 'https:'));
+
 /** Longest slice of time simulated at once, so a slow frame never skips through a rule. */
 const MAX_STEP = 1 / 60;
 /** Time beyond this in one frame is dropped, for example after the computer sleeps. */

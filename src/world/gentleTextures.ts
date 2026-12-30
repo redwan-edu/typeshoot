@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { readFile } from '../data/files';
 import { unpack } from './assets';
 
 /** Milliseconds of work in one frame. */
@@ -16,9 +17,7 @@ export function gentleLoader(renderer: THREE.WebGLRenderer, lean: boolean): (url
   // One picture at a time, or their work would add up within a frame.
   let last: Promise<unknown> = Promise.resolve();
   return async (url, isColour, sharpness) => {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Could not load ${url}`);
-    const picture = await unpack(await response.blob(), lean);
+    const picture = await unpack(await readFile(url, (answer) => answer.blob()), lean);
     const done = last.then(() => send(renderer, picture, isColour, sharpness));
     last = done.catch(() => {});
     return done;

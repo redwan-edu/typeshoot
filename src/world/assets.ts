@@ -1,14 +1,9 @@
 import * as THREE from 'three';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { readFile } from '../data/files';
 
 export const ASSETS = `${import.meta.env.BASE_URL}assets/`;
-
-async function get(file: string): Promise<Response> {
-  const response = await fetch(ASSETS + file);
-  if (!response.ok) throw new Error(`Could not load ${file}`);
-  return response;
-}
 
 /** Gets one picture ready to use. */
 type LoadPicture = (url: string, isColour: boolean, sharpness: number) => Promise<THREE.Texture>;
@@ -23,14 +18,23 @@ export class Assets {
   /** Without `loadPicture`, pictures go to the graphics card when they are first drawn. `lean` halves their size, for computers with little graphics memory. */
   constructor(sharpness: number, onProgress: (done: number) => void, lean = false, loadPicture?: LoadPicture) {
     this.manager.onProgress = (_url, loaded, total) => onProgress(loaded / total);
+    // It would give up at the first broken connection.
+    Object.assign(this.draco, { _loadLibrary: (url: string, type: string) => readFile<unknown>(url, (answer) => (type === 'text' ? answer.text() : answer.arrayBuffer())) });
     this.textures = new Textures(loadPicture ?? pictureLoader(this.manager, lean), Math.min(lean ? 2 : 8, sharpness));
   }
 
-  readonly json = async <T>(file: string): Promise<T> => (await get(file)).json() as Promise<T>;
+  readonly json = <T>(file: string): Promise<T> => readFile(ASSETS + file, (answer) => answer.json() as Promise<T>);
 
-  readonly binary = async (file: string): Promise<ArrayBuffer> => (await get(file)).arrayBuffer();
+  readonly binary = (file: string): Promise<ArrayBuffer> => readFile(ASSETS + file, (answer) => answer.arrayBuffer());
 
-  readonly model = (file: string): Promise<GLTF> => this.models.loadAsync(ASSETS + file);
+  readonly model = async (file: string): Promise<GLTF> => {
+    this.manager.itemStart(file);
+    try {
+      return await this.models.parseAsync(await this.binary(file), ASSETS + file.slice(0, file.lastIndexOf('/') + 1));
+    } finally {
+      this.manager.itemEnd(file);
+    }
+  };
 
   dispose(): void {
     this.draco.dispose();
@@ -55,9 +59,7 @@ function pictureLoader(manager: THREE.LoadingManager, lean: boolean): LoadPictur
   return async (url, isColour, sharpness) => {
     manager.itemStart(url);
     try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`Could not load ${url}`);
-      const picture = await unpack(await response.blob(), lean);
+      const picture = await unpack(await readFile(url, (answer) => answer.blob()), lean);
       const texture = new THREE.Texture(picture);
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
       texture.flipY = false;
