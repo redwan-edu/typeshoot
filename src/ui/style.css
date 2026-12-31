@@ -252,7 +252,7 @@ body:has(#screen:not([hidden])) :is(#current, #crosshair), body:has(#screen:not(
 
 /* On a phone, before anything is loaded. */
 #screen[data-screen="handheld"] { gap: 14px; background: #060504; }
-#screen[data-screen="handheld"] h1 { font-size: clamp(52px, 17vw, 110px); }
+#screen[data-screen="handheld"] h1 { font-size: clamp(42px, 14vw, 110px); }
 #screen[data-screen="handheld"] h1 em { font-style: normal; color: var(--blood); }
 #screen[data-screen="handheld"] img { display: block; width: min(100%, 480px); height: auto; aspect-ratio: 16 / 9; object-fit: cover; margin: 0 auto; }
 #screen[data-screen="handheld"] small { color: #c4bca9; user-select: all; }

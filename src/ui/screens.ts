@@ -120,7 +120,7 @@ export class Screens {
     this.root.dataset.screen = state;
     this.root.replaceChildren();
     if (state === 'title') {
-      this.add('em', 'Shoot', this.add('h1', 'Type'));
+      this.add('em', 'Shooter', this.add('h1', 'Type'));
       this.add('div').className = 'tape';
       this.add('p', 'Master your typing. One zombie at a time.').className = 'motto';
       this.menu('Start the game', true);
@@ -147,7 +147,7 @@ export class Screens {
     const { settings } = this.options;
     const { body } = this.openPage('Before you start', '');
     this.root.dataset.screen = 'warning';
-    this.add('p', 'TypeShoot shows blood, torn bodies and sudden attacks.', body);
+    this.add('p', 'TypeShooter shows blood, torn bodies and sudden attacks.', body);
     this.add('p', 'Lamps flicker and guns flash. This can cause seizures in people with photosensitive epilepsy.', body);
     const form = this.form(body);
     this.row(form, 'Reduced blood and gore', this.tick(settings.gore === 'reduced', (on) => this.change('gore', on ? 'reduced' : 'full')));

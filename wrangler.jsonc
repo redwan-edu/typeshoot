@@ -1,4 +1,4 @@
-// TypeShoot on Cloudflare: the files of the game, and its server under /api.
+// TypeShooter on Cloudflare: the files of the game, and its server under /api.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "typeshoot",

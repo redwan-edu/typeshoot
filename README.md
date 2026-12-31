@@ -1,4 +1,4 @@
-<a href="https://typeshoot.doddlesoft.workers.dev"><img src="media/header.webp" width="100%" alt="TypeShoot. Type fast. Or die. A horde of zombies stands in the red emergency light of an abandoned subway station."></a>
+<a href="https://typeshoot.doddlesoft.workers.dev"><img src="media/header.webp" width="100%" alt="TypeShooter. Type fast. Or die. A horde of zombies stands in the red emergency light of an abandoned subway station."></a>
 
 <p align="center">
   <b>Master your typing skill while you play a zombie FPS.</b><br>
@@ -9,7 +9,7 @@
   <kbd>Free to play</kbd> <kbd>First-person shooter</kbd> <kbd>Typing skill</kbd> <kbd>Zombies</kbd> <kbd>Horror</kbd> <kbd>Survival</kbd> <kbd>Single-player</kbd> <kbd>Browser game</kbd>
 </p>
 
-<a href="https://typeshoot.doddlesoft.workers.dev"><img src="media/play.webp" width="100%" alt="Play TypeShoot now, free. Runs in your browser. Nothing to install, no account needed."></a>
+<a href="https://typeshoot.doddlesoft.workers.dev"><img src="media/play.webp" width="100%" alt="Play TypeShooter now, free. Runs in your browser. Nothing to install, no account needed."></a>
 
 <p align="center">
   <a href="#trailer">Trailer</a> &nbsp;·&nbsp;
@@ -57,7 +57,7 @@ https://github.com/user-attachments/assets/892287ad-78c2-4c37-b313-7c2d16663e65
 
 <table>
   <tr>
-    <td width="36%" valign="top"><img src="media/cover.webp" alt="Cover of TypeShoot: The Conductor, a dead train driver with railway spikes through its shoulders."></td>
+    <td width="36%" valign="top"><img src="media/cover.webp" alt="Cover of TypeShooter: The Conductor, a dead train driver with railway spikes through its shoulders."></td>
     <td valign="top">
 
 You are trapped behind a barricade in an abandoned subway station. Zombies come out of the dark, each with a word carved into its forehead. Type the word and your gun tears it off, one letter per shot.
@@ -173,7 +173,7 @@ Measured on Windows 11 with ten zombies on the platform. On integrated graphics,
 
 ## Mature content
 
-TypeShoot shows blood, wounds, torn-off limbs and flashing lights. Before your first run it asks how much of that you want. Under **Settings → Comfort** you can reduce blood and gore, flashing and camera movement at any time, even in the middle of a run.
+TypeShooter shows blood, wounds, torn-off limbs and flashing lights. Before your first run it asks how much of that you want. Under **Settings → Comfort** you can reduce blood and gore, flashing and camera movement at any time, even in the middle of a run.
 
 ## Privacy
 
@@ -196,7 +196,7 @@ The game runs without the server; only accounts and leaderboards are missing the
 <summary><b>Running accounts and leaderboards too</b></summary>
 
 1. `npm run migrate` creates a database on your own computer. It needs no account.
-2. Create an application at [Clerk](https://dashboard.clerk.com) with email address, password and Google.
+2. Create an application at [Clerk](https://dashboard.clerk.com) with email address, password and Google. Switch off username, first and last name, and “Allow users to delete their account”: the game has nicknames of its own, and deletes the runs together with the account.
 3. Put its two keys into `.env.local`, as `VITE_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. This file stays on your computer.
 4. `npm run server` starts the server at http://localhost:8787. Leaderboards work without steps 2 and 3, signing in doesn't.
 
@@ -243,4 +243,4 @@ Music played with instruments from VSCO 2 CE and VCSL by Versilian Studios (publ
 
 The code has no open-source licence, so please ask before you reuse it. Other people's work keeps the licence named in [CREDITS.md](CREDITS.md).
 
-<a href="https://typeshoot.doddlesoft.workers.dev"><img src="media/play.webp" width="100%" alt="Play TypeShoot now, free."></a>
+<a href="https://typeshoot.doddlesoft.workers.dev"><img src="media/play.webp" width="100%" alt="Play TypeShooter now, free."></a>

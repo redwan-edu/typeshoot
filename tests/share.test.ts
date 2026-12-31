@@ -8,10 +8,10 @@ afterEach(() => vi.unstubAllGlobals());
 describe('what you share', () => {
   const run = (points: number, speed: number, fatalWord: string | null) => shareText({ score: { points }, typing: { speed }, fatalWord });
   it('has your points, your speed, the word that killed you and the address', () => {
-    expect(run(4170, 27.4, 'kindred')).toBe(`4,170 points at 27 words per minute in TypeShoot.\nKilled by “kindred”.\nCan you type faster? ${ADDRESS}`);
+    expect(run(4170, 27.4, 'kindred')).toBe(`4,170 points at 27 words per minute in TypeShooter.\nKilled by “kindred”.\nCan you type faster? ${ADDRESS}`);
   });
   it('leaves out what there is nothing to say about', () => {
-    expect(run(0, 0, null)).toBe(`0 points in TypeShoot.\nCan you type faster? ${ADDRESS}`);
+    expect(run(0, 0, null)).toBe(`0 points in TypeShooter.\nCan you type faster? ${ADDRESS}`);
   });
   it('blames a word that was there when you died', () => {
     let seed = 5;
