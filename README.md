@@ -29,9 +29,9 @@
 
 **30 seconds.** Type fast. Or die.
 
-https://github.com/user-attachments/assets/892287ad-78c2-4c37-b313-7c2d16663e65
+https://github.com/user-attachments/assets/bb7f8d72-dde7-40d4-88a5-40deca242693
 
-<p align="center"><a href="https://github.com/redwan-edu/typeshoot/raw/master/media/typeshoot-trailer-30s.mp4">Download the trailer in better quality</a> (1280 × 720, 23 MB)</p>
+<p align="center"><a href="https://github.com/redwan-edu/typeshoot/raw/master/media/typeshooter-trailer-30s.mp4">Download the trailer in better quality</a> (1280 × 720, 23 MB)</p>
 
 ## Screenshots
 
