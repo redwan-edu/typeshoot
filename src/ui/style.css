@@ -265,11 +265,12 @@ body:has(#screen:not([hidden])) :is(#current, #crosshair), body:has(#screen:not(
 #screen[data-screen="paused"] > .menu { grid-area: 4 / 1 / 5 / 2; }
 #screen[data-screen="paused"] > .keys { grid-area: 1 / 2 / 6 / 3; }
 /* On the title the name is on top, the menu at the bottom, and what the keys do runs down the right edge. */
-#screen[data-screen="title"] { grid-template: auto auto minmax(0, 1fr) / auto minmax(0, 1fr); place-content: stretch; padding-right: 20px; background: linear-gradient(90deg, rgb(8 6 4 / 0.86), rgb(8 6 4 / 0.5) 34%, rgb(8 6 4 / 0.04) 58%, rgb(8 6 4 / 0.14) 72%, rgb(8 6 4 / 0.84)); }
+#screen[data-screen="title"] { grid-template: auto auto auto minmax(0, 1fr) / auto minmax(0, 1fr); place-content: stretch; padding-right: 20px; background: linear-gradient(90deg, rgb(8 6 4 / 0.86), rgb(8 6 4 / 0.5) 34%, rgb(8 6 4 / 0.04) 58%, rgb(8 6 4 / 0.14) 72%, rgb(8 6 4 / 0.84)); }
 /* Every part has its place, or the name would make way for the instructions. */
 #screen[data-screen="title"] > h1 { grid-area: 1 / 1 / 2 / -1; }
 #screen[data-screen="title"] > .tape { grid-area: 2 / 1 / 3 / -1; }
-#screen[data-screen="title"] > .menu { grid-area: 3 / 1 / 4 / 2; }
+#screen[data-screen="title"] > .motto { grid-area: 3 / 1 / 4 / -1; margin: 0; font: 800 clamp(17px, 2.3vw, 30px)/1.1 var(--stencil); letter-spacing: 0.05em; text-transform: uppercase; color: var(--bone); }
+#screen[data-screen="title"] > .menu { grid-area: 4 / 1 / 5 / 2; }
 #screen[data-screen="title"] h1 { font-size: clamp(48px, min(13vw, 22vh), 190px); line-height: 0.84; white-space: nowrap; }
 #screen[data-screen="title"] h1 em { font-style: normal; color: var(--blood); }
 #screen .tape { width: min(100%, 520px); height: 12px; margin: 4px 0 10px; background: var(--hazard); mask: var(--wear) 90px 60px / 380px; }
@@ -280,7 +281,7 @@ body:has(#screen:not([hidden])) :is(#current, #crosshair), body:has(#screen:not(
 #screen .menu button:is(:focus, :hover), #screen .menu:not(:has(button:is(:focus, :hover))) button:not(.quiet) { background: var(--grime), var(--rust); color: #140b03; }
 #screen .menu button:focus-visible { outline: none; }
 #screen .menu button[aria-busy="true"] { animation: beat 1.1s ease-in-out infinite; }
-#screen .keys { display: grid; grid-area: 1 / 2 / 4 / 3; justify-self: end; align-self: center; justify-items: end; gap: clamp(7px, 2.5vh, 24px); margin: 0; padding: 0; list-style: none; font-size: 13px; text-align: right; text-shadow: 0 0 6px #000, 0 0 2px #000; }
+#screen .keys { display: grid; grid-area: 1 / 2 / 5 / 3; justify-self: end; align-self: center; justify-items: end; gap: clamp(7px, 2.5vh, 24px); margin: 0; padding: 0; list-style: none; font-size: 13px; text-align: right; text-shadow: 0 0 6px #000, 0 0 2px #000; }
 #screen .keys li { display: flex; align-items: center; gap: 10px; color: #c4bca9; white-space: nowrap; }
 #screen .keys span { display: flex; gap: 3px; }
 /* Too narrow for both beside each other. */

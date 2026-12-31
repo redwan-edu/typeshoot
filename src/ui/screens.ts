@@ -121,6 +121,7 @@ export class Screens {
     if (state === 'title') {
       this.add('em', 'Shoot', this.add('h1', 'Type'));
       this.add('div').className = 'tape';
+      this.add('p', 'Master your typing. One zombie at a time.').className = 'motto';
       this.menu('Start the game', true);
       this.keys();
     } else if (state === 'paused') {

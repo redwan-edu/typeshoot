@@ -1,12 +1,12 @@
 <a href="https://typeshoot.doddlesoft.workers.dev"><img src="media/header.webp" width="100%" alt="TypeShoot. Type fast. Or die. A horde of zombies stands in the red emergency light of an abandoned subway station."></a>
 
 <p align="center">
-  <b>No way out. Only a keyboard.</b><br>
-  The first-person shooter you play by typing: every letter is a shot.
+  <b>Master your typing skill while you play a zombie FPS.</b><br>
+  You can already type. Here every letter is a shot, and only speed and accuracy keep you alive.
 </p>
 
 <p align="center">
-  <kbd>Free to play</kbd> <kbd>Typing</kbd> <kbd>First-person shooter</kbd> <kbd>Zombies</kbd> <kbd>Horror</kbd> <kbd>Survival</kbd> <kbd>Single-player</kbd> <kbd>Browser game</kbd>
+  <kbd>Free to play</kbd> <kbd>First-person shooter</kbd> <kbd>Typing skill</kbd> <kbd>Zombies</kbd> <kbd>Horror</kbd> <kbd>Survival</kbd> <kbd>Single-player</kbd> <kbd>Browser game</kbd>
 </p>
 
 <a href="https://typeshoot.doddlesoft.workers.dev"><img src="media/play.webp" width="100%" alt="Play TypeShoot now, free. Runs in your browser. Nothing to install, no account needed."></a>
@@ -66,6 +66,8 @@ You can only slide left and right. The more you kill, the longer and harder the 
 
 **Type faster. Live longer.**
 
+**Who it is for:** people who already know how to type and want to get really good at it. It has no lessons and doesn't show you where to put your fingers. It puts your speed and accuracy under pressure, and tells you after every run what to work on.
+
 <table>
 <tr><td><b>Developer</b></td><td>DoddleSoft</td></tr>
 <tr><td><b>Released</b></td><td>30 December 2026</td></tr>
@@ -108,7 +110,7 @@ A yellow mark means that poison is coming. Type the short word above it to raise
 
 - **Levels without an end.** Every level brings more zombies and harder words, out of 2,880 sorted by how hard they are to type.
 - **Power-ups.** Freeze the crowd, chain your kills or blast everybody back, each for the price of a word.
-- **A report on your typing.** Speed over the run, the keys you miss, the pairs that slow you down, and which words got you killed.
+- **See your typing get better.** After every run a report shows your speed, the keys you miss, the pairs that slow you down, and which words got you killed.
 - **Leaderboards.** All-time and weekly, for each difficulty. Playing needs no account; signing in with Google or email puts you on the board.
 - **A score that follows the danger.** Composed for this game and played by real instruments. Every kind of zombie has its own voice, and you hear which side it is on.
 - **Made to be comfortable.** Less blood, less flashing, less camera movement, larger words, an easy-reading font. Every menu works from the keyboard.

@@ -18,6 +18,13 @@
 
 ## A1. Concept
 
+**Master your typing skill while playing an FPS zombie shooting game. [Changed]**
+
+- **For people who can already type** and want to become fast and exact.
+- **Not a typing course.** No lessons, no finger positions, no exercises. The introduction explains the game, not the keyboard.
+- **You get better by playing:** the levels push your speed, the combo rewards accuracy, and the report after each run shows what holds you back (7.6).
+- **Everything that describes the game says it this way:** the page title, the preview of a shared link, the start screen and the project page.
+
 You are trapped behind a barricade in an abandoned subway station. Zombies come out of the dark, each with a word carved into its forehead. Type the word and your gun tears it off, one letter per shot. Finish its last word and the zombie dies.
 
 You can only slide left and right. The more you kill, the longer and harder the words get. Five hits and you're dead.
@@ -26,7 +33,7 @@ You can only slide left and right. The more you kill, the longer and harder the 
 
 ## A2. One run, start to finish
 
-1. Click **Start the game**. The lights flicker and the first zombie steps out of the tunnel. The very first time, the station teaches you the game before that (10.2).
+1. Click **Start the game**. The lights flicker and the first zombie steps out of the tunnel. The very first time, the station shows you how the game works before that (10.2).
 2. Type the first letter of a visible word. The gun locks onto that zombie.
 3. Each correct letter fires a shot and takes that letter away.
 4. The final letter kills it. Pick the next target.
@@ -984,7 +991,7 @@ The style was built together with the display in 3.5: old stencil paint, scratch
 | Screen | Design |
 |---|---|
 | Loading | A ride through a dark tunnel towards a light, with a line that shows how far it is. The ride keeps its own steady pace, however unevenly the game loads |
-| Title | The live station, with zombies shifting in the fog. The name on one line at the top, the options at the bottom left, and what each key does in one line each down the right side. **How to play** comes first, then **Start the game**, which is already chosen, so Enter starts |
+| Title | The live station, with zombies shifting in the fog. The name on one line at the top, below it **Master your typing. One zombie at a time.**, the options at the bottom left, and what each key does in one line each down the right side. **How to play** comes first, then **Start the game**, which is already chosen, so Enter starts |
 | Introduction | Played in the station itself, see below **[Added]** |
 | Pause | Frozen, blurred scene, with all the keys down the right side. **Resume**, **Settings** and **Main menu** |
 | Settings | In the middle, two columns, with instant preview: the station stays in view and every change shows at once |
