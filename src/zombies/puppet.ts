@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ATTACKS, type ZombieKind } from '../config/tuning';
+import { ATTACKS, BLOW, WHIRL, type ZombieKind } from '../config/tuning';
 import type { Doing, Glob } from '../core/simulation';
 import { smooth } from '../player/motion';
 import type { LightProbes } from '../world/lightProbes';
@@ -35,7 +35,7 @@ export interface PuppetInput {
   readonly facing: number;
   readonly doing?: Doing;
   readonly eye: THREE.Vector3;
-  /** The spot its attack is aimed at. */
+  /** The spot its attack is aimed at. In front of the barricade if a shield is in the way. */
   readonly aim?: THREE.Vector3 | null;
   /** The poison it is about to throw. */
   readonly globs?: readonly Glob[];
@@ -335,22 +335,30 @@ export class Puppet {
   }
 
   /** Raises the lamp, whirls it round once more, and lets it fly out over the barricade. */
-  private swingLamp({ doing, aim }: Moment, dt: number): void {
+  private swingLamp({ doing, aim, eye }: Moment, dt: number): void {
     const { rig } = this;
     const lamp = this.lamp!;
     const swinging = doing.name === 'attacking' && doing.kind === 'swing' && aim;
     const [arm, forearm, hand] = [rig.find('arm_r'), rig.find('forearm_r'), rig.find('hand_r')];
+    if (doing.name === 'smiting') {
+      this.smite(doing.time, eye, dt);
+      return;
+    }
     if (!swinging) {
+      // It has struck the shield, and comes back at him.
+      if (this.stopped > 0.5) lamp.bounce(pole.set(-1.2, 2.4, -6.5));
+      this.stopped = 0;
       lamp.update(toWorld, dt, null, 0);
       return;
     }
+    this.stopped += ((aim.z < 0 ? 1 : 0) - this.stopped) * (1 - Math.exp(-dt * 30));
     const { warning, travel } = ATTACKS.swing;
     const t = doing.time;
     const start = rig.at[arm]!;
     const long = rig.lengthTo(forearm) + rig.lengthTo(hand);
     const raised = smooth(0, 0.6, t) * smooth(warning + travel + 0.6, warning + travel, t);
     const thrown = smooth(warning - 0.05, warning + 0.18, t);
-    const round = -(t * t * 3.2 + t * 2.2);
+    const round = -t * (WHIRL.from + (t * WHIRL.faster) / 2);
     goal.set(start.x - long * 0.25 + Math.cos(round) * 0.12, start.y + long * 0.9, start.z + long * 0.2 + Math.sin(round) * 0.12);
     goal.lerp(other.set(start.x + long * 0.1, start.y + long * 0.15, start.z + long * 0.95), thrown);
     goal.lerpVectors(rig.at[hand]!, goal, raised);
@@ -368,13 +376,50 @@ export class Puppet {
     // Out to one end of the marked half, across it, and back.
     const s = (t - warning) / travel;
     const side = Math.sign(aim.x) || 1;
-    const across = aim.x + side * 1.9 * (1 - 2 * smooth(0.45, 1.35, s));
-    goal.set(across, 1.75, 0.75);
-    const out = smooth(0, 0.55, s) * smooth(2.4, 1.35, s);
+    const { stopped } = this;
+    const across = aim.x + side * 1.9 * (1 - 2 * smooth(0.45, 1.35, s)) * (1 - stopped);
+    goal.set(across, THREE.MathUtils.lerp(1.75, aim.y, stopped), THREE.MathUtils.lerp(0.75, aim.z, stopped));
+    // Against a shield it comes straight at you, and gets there with all its speed.
+    const out = THREE.MathUtils.lerp(smooth(0, 0.55, s) * smooth(2.4, 1.35, s), Math.min(1, s * (0.4 + 0.6 * s)), stopped);
     goal.lerpVectors(grip.setY(grip.y + 0.1), goal, out);
     goal.y += Math.sin(Math.PI * Math.min(1, s * 1.6)) * 0.5 * (1 - s * 0.4);
     lamp.update(toWorld, dt, goal, smooth(3, 2, s));
   }
+
+  /** Lifts the lamp high over his head, and brings it down on yours. */
+  private smite(t: number, eye: THREE.Vector3, dt: number): void {
+    const { rig } = this;
+    const lamp = this.lamp!;
+    const [arm, forearm, hand] = [rig.find('arm_r'), rig.find('forearm_r'), rig.find('hand_r')];
+    const start = rig.at[arm]!;
+    const long = rig.lengthTo(forearm) + rig.lengthTo(hand);
+    const raised = smooth(0, 0.7, t) * smooth(BLOW.lands + 1.5, BLOW.lands + 0.7, t);
+    const down = smooth(BLOW.lands - 0.3, BLOW.lands + 0.05, t);
+    // Up over his shoulder, then forwards and down.
+    goal.set(start.x + long * 0.1, start.y + long * 0.92, start.z - long * 0.18);
+    goal.lerp(other.set(start.x + long * 0.3, start.y + long * 0.12, start.z + long * 0.94), down);
+    goal.y += Math.sin(Math.PI * down) * long * 0.2;
+    goal.lerpVectors(rig.at[hand]!, goal, raised);
+    rig.reach(arm, forearm, hand, goal, pole.set(-0.8, -0.3, -0.5));
+    rig.turn[hand]!.copy(rig.turn[forearm]!);
+
+    if (t < BLOW.lands) this.head.copy(eye);
+    const grip = other.copy(rig.at[hand]!).applyMatrix4(toWorld);
+    // Swung up behind him first. From there it comes over in one great arc.
+    const u = Math.min(1, Math.max(0, (t - BLOW.lands + 0.34) / 0.34)) ** 1.6;
+    const [behind, over] = [pole.copy(grip).add(look.set(0.1, 0.62, -0.55)), look.copy(grip).lerp(this.head, 0.5)];
+    over.y = Math.max(grip.y, this.head.y) + 1.5;
+    goal.copy(behind).multiplyScalar((1 - u) ** 2).addScaledVector(over, 2 * u * (1 - u)).addScaledVector(this.head, u * u);
+    // It goes on through where your head was, and down.
+    const through = smooth(0, 0.22, t - BLOW.lands);
+    goal.y -= 1.15 * through;
+    goal.x += 0.35 * through;
+    lamp.update(toWorld, dt, goal, smooth(0.1, 0.7, t) * smooth(BLOW.lands + 0.6, BLOW.lands + 0.25, t));
+  }
+  /** Where your head was when the lamp came down. */
+  private readonly head = new THREE.Vector3();
+  /** How far a shield is in the way of the lamp, 0 to 1. */
+  private stopped = 0;
 
   /** Mouths hang open and move; eyes follow you even when the head does not. */
   private moveFaces(eye: THREE.Vector3): void {

@@ -1,6 +1,6 @@
 # TypeShooter: Product Requirements Document
 
-**Status:** Draft 14. Phases 1 to 9 approved, phase 10 is built. **The game is online** at https://typeshoot.doddlesoft.workers.dev, hosted at Cloudflare. **The next version keeps the scores at Cloudflare too, and the accounts at Clerk** (phase 9). Until it is published, both are still at Neon. New, after the first testers: **an introduction you play** (10.2), **spaces count** in the Conductor's sentences (4.2), **a stricter speed** (7.6), **a way back to the main menu** (1.3), **sound that doesn't drop out** (10.3), and **the check against bots only where somebody signs in** (9.6)
+**Status:** Draft 15. Phases 1 to 9 approved, phase 10 is built. **The game is online** at https://typeshoot.doddlesoft.workers.dev, hosted at Cloudflare. **The next version keeps the scores at Cloudflare too, and the accounts at Clerk** (phase 9). Until it is published, both are still at Neon. **New in this draft: The Conductor comes all the way to you, and a long word stops his lamp** (4.2, 5.4, 6.6). New, after the first testers: **an introduction you play** (10.2), **spaces count** in the Conductor's sentences (4.2), **a stricter speed** (7.6), **a way back to the main menu** (1.3), **sound that doesn't drop out** (10.3), and **the check against bots only where somebody signs in** (9.6)
 **Platform:** Desktop web browser, physical keyboard required
 **Mode:** Single player
 
@@ -49,7 +49,7 @@ A typical run should last 3 to 12 minutes.
 | Input | Action |
 |---|---|
 | A to Z | Fire at the zombie whose word matches |
-| A to Z, the yellow word at the top | Raise the shield, while poison is coming |
+| A to Z, the yellow word at the top | Raise the shield, while poison or the Conductor's lamp is coming |
 | Space | The spaces in the Conductor's sentences |
 | Left / Right arrow | Slide left / right |
 | Mouse | Point the gun anywhere on the screen |
@@ -69,8 +69,8 @@ A and D don't move the player because those letters are needed for typing. The m
 - **Health:** you have five. Every blow of a hand and every attack that hits you costs one. The fifth is death.
 - **Typos:** reset your combo. They never cost health.
 - **At the barricade:** zombies stay where they are and strike again and again until you shoot them. One hand comes down at a time, whoever has waited longest is next, and after a hit nothing can hurt you for 1.5 seconds.
-- **The Hive is the exception:** once it is through the barricade it kills you, whatever health you have left.
-- **The shield [Added]:** when poison is about to come, a short word appears at the top of the yellow mark. Type it in time and the mark turns into a blue wall that stops the poison. See 5.4.
+- **The masters are the exception:** once The Hive is through the barricade, or The Conductor stands right in front of you, you die, whatever health you have left.
+- **The shield [Added]:** when poison is about to come, a short word appears at the top of the yellow mark. When The Conductor swings his lamp, it is a long one. Type it in time and the mark turns into a blue wall that stops the attack. See 5.4.
 - **Levels:** each has a fixed number of zombies. Your health is not filled up between them, your magazine is.
 - **Magazines:** every correct letter is one round. The gun is reloaded by itself, without a key, and never in the middle of a word:
   1. **Right after a kill,** if a fifteenth of the magazine or less is left.
@@ -366,7 +366,10 @@ It has its own volume in the settings.
 
 - **Look:** a 3-metre train driver in a rotted uniform and cap, dragging a heavy signal lamp, with railway spikes through its shoulders.
 - **Words:** one full sentence in 4 sections. **The spaces have to be typed too [Changed]:** each one is marked on his forehead, costs a round and scores like a letter. A forgotten space is a mistake like any other wrong key.
-- **Fight:** swings its lamp every 8 seconds, and you slide clear. After each section it blacks out the station for 2 seconds, leaving only its words glowing.
+- **Movement [Changed]:** he used to stop at 8 metres. Now he walks slowly towards you all the way, and straight at you, wherever you slide.
+- **Fight [Changed]:** he swings his lamp again and again while he comes closer. Type the long yellow word to raise the shield, or slide clear. After each section he blacks out the station for 2 seconds, leaving only his words glowing.
+- **Throwing him back [Added]:** each section finished while he walks throws him back 0.8 metres, and a lamp that bounces off your shield 1.2 metres.
+- **When he reaches you [Added]:** he swings no more. He lifts the lamp high and brings it down on your head: one blow, and you are dead. No shield, no step aside and no word helps then. See 6.6.
 
 **Master 2: The Hive**
 
@@ -481,7 +484,7 @@ A test page to rotate each zombie, switch variations, and view it in station lig
 | Bloater | 1.0 | 30 s | Waddles, belly swinging |
 | Screamer | 1.2 | 25 s | Jerky steps, twitching head |
 | Brute | 1.0 | 30 s | Slow stomps that shake the camera |
-| The Conductor | 0.8 | Stops at 8 m | Drags its lamp |
+| The Conductor | 0.3 | About 40 s from 9 m | Drags its lamp |
 | The Hive | 0.5 | 40 s from 20 m | The whole ring turns as it rolls, on twelve hands |
 
 ### 5.3 What makes it look real
@@ -499,7 +502,8 @@ A test page to rotate each zombie, switch variations, and view it in station lig
 |---|---|---|---|
 | Acid spit | Spitter | Throat glows for 1.9 s | Raise the shield, or slide out of the marked area |
 | Lunge | Brute | Crouches and roars for 1.5 s | Slide out of the marked area |
-| Lamp swing | The Conductor | Raises lamp for 1.5 s | Slide to the safe side |
+| Lamp swing | The Conductor | Whirls the lamp over his head for 2.3 s, faster and faster | Raise the shield with a long word, or slide to the safe side |
+| Blow on the head | The Conductor, right in front of you | None: it always kills | Only by finishing his sentence before he gets there |
 | Poison, 1 to 4 lumps | The Hive | Arms go up and yellow marks appear, 1.6 s before the first lump flies | Raise the shield, or slide to where no lump comes down. Four cover the whole walkway |
 | Breaking through | The Hive at the barricade | Rears up for 2.4 s | Only by killing it. Each head it loses holds it up for 0.9 s more |
 | Strike with the hand | Any zombie at the barricade | Raises its hand for 0.55 s | Shoot it, or slide out of its reach |
@@ -510,12 +514,12 @@ A test page to rotate each zombie, switch variations, and view it in station lig
 
 **The shield [Added]**
 
-1. With the yellow mark, a word of at most four letters appears at its top. No other word on the screen begins with the same letter.
+1. With the yellow mark, a word of at most four letters appears at its top. **Against the lamp it is a long word of three syllables [Changed],** such as *underground* or *wilderness*, with 8 to 12 letters. No other word on the screen begins with the same letter.
 2. You can type it in the middle of another word. Afterwards you are back at the letter where you stopped.
-3. **The time follows your own speed.** Someone who types fast has about 2.3 seconds. For slower typists the poison takes longer to gather, worked out from their last 40 letters: enough to make it, but only without dawdling. At most the warning lasts 1.9 times as long.
-4. The last letter turns the mark into a blue wall. The poison bursts on it, splashes, and runs down like water. Then the wall is gone.
-5. It covers the marked area, and only against poison: not against hands, the lunge or the lamp.
-6. If you are too late, the poison comes as before. Stepping aside always works as well.
+3. **The time follows your own speed.** Someone who types fast has about 2.3 seconds. For slower typists the poison takes longer to gather, worked out from their last 40 letters: enough to make it, but only without dawdling. At most the warning lasts 1.9 times as long, and 2.6 times for the long word.
+4. The last letter turns the mark into a blue wall. The poison bursts on it, splashes, and runs down like water. The lamp bounces off with a clang and sparks, and throws The Conductor back. Then the wall is gone.
+5. It covers the marked area, against poison and the lamp [Changed]: not against hands, the lunge, or The Conductor's last blow.
+6. If you are too late, the attack comes as before. Stepping aside always works as well.
 7. Raising it pays like finishing a word. After a volley that was stopped, The Hive shrinks back and rests 1.8 seconds longer.
 
 ### 5.5 Choices made while building [Added]
@@ -527,7 +531,9 @@ Change any of these. Most are one number in `src/config/tuning.ts`.
 - **Other ways in:** 30% of zombies come from the train, the stairway or the water, never the first one, and only while at most one zombie is closer than 14 metres. Their words can be typed once you can see them.
 - **Nobody alive on the free track:** while the other train is on its way, nobody new comes from the old train or the water. If somebody is still crossing, the train waits for them.
 - **Danger mark:** your visor draws the danger area, with arrows towards the safe side.
-- **Lamp swing:** it sweeps your half of the walkway and 0.4 metres past the middle.
+- **Lamp swing:** it sweeps your half of the walkway and 0.4 metres past the middle. Its mark is yellow now, not red: **yellow means that a word can stop it, red that you have to move.**
+- **The Conductor over a crowd:** when others stand packed at the barricade in front of him, he strikes over their heads. So they can't protect you.
+- **The Conductor and the train:** nobody can look away while a train goes by, so a second Conductor waits with his blow until it has passed.
 - **A missed lunge:** the Brute hits the barricade and staggers back about 1.5 metres.
 - **Shockwave:** only the power-up makes one now. It throws regular zombies back to at least 12 metres and The Hive back by 2.5, unless it is already at the barricade. The Conductor stands firm.
 - **The Hive:** it comes out of the tunnel at 1.4 metres per second until 20 metres, then slows to 0.5. Otherwise you would wait a minute for it.
@@ -611,6 +617,13 @@ Lasts about 7 seconds, and **Enter** skips it after the first second. Letters do
 2. The barricade bursts, pieces fly past you, and it leaps. You fall on your back, and the gun slips away.
 3. It lies on top of you, with its faces right in front of yours. Their mouths open, and yellow poison comes out of all of them, three times.
 4. The poison runs down your visor until nothing else can be seen. You choke, the last bubbles rise, and it is dark.
+
+**Killed by The Conductor [Added]**
+
+1. He plants himself in front of you and lifts the lamp on its chain high over your head. You look up at him and can't move.
+2. It comes down on your head, 1.25 seconds later. Your visor cracks, everything goes black for a moment, and the gun falls from your hand.
+3. You faint: what you see is blurred and sways, you sink to your knees, and then you fall on your back.
+4. He stands over you while your eyes fall shut again and again. The last time they stay shut.
 
 ### 6.7 Choices made while building [Added]
 
@@ -1091,17 +1104,19 @@ The start page only waits for what it shows. The guns, the other zombies, the ma
 - [ ] A full run in Firefox
 - [x] Publishing to a web address: https://typeshoot.doddlesoft.workers.dev
 
-The middle result of eleven simulated runs each, with the sniper rifle, measured again with the large magazines:
+The middle result of eleven simulated runs each, with the sniper rifle, measured again since The Conductor walks up to you:
 
 | Words per minute | Easy | Normal | Hard |
 |---|---|---|---|
-| 20 | Level 4, 50 kills, 5.9 min | Level 4, 39 kills, 4.3 min | Level 3, 33 kills, 2.9 min |
-| 40 | Level 7, 106 kills, 11.2 min | Level 6, 84 kills, 7.9 min | Level 5, 70 kills, 5.4 min |
-| 60 | Level 9, 171 kills, 16.8 min | Level 8, 132 kills, 11.5 min | Level 6, 91 kills, 6.8 min |
-| 80 | Level 10, 207 kills, 19.3 min | Level 9, 175 kills, 14.4 min | Level 8, 138 kills, 9.7 min |
-| 100 | Level 13, 325 kills, 29.0 min | Level 11, 226 kills, 17.8 min | Level 9, 175 kills, 11.9 min |
+| 20 | Level 4, 48 kills, 5.5 min | Level 3, 33 kills, 2.8 min | Level 3, 31 kills, 3.1 min |
+| 40 | Level 7, 103 kills, 11.4 min | Level 6, 84 kills, 7.9 min | Level 5, 68 kills, 5.5 min |
+| 60 | Level 9, 163 kills, 16.7 min | Level 7, 118 kills, 10.5 min | Level 7, 106 kills, 8.0 min |
+| 80 | Level 11, 231 kills, 22.8 min | Level 9, 167 kills, 13.6 min | Level 8, 134 kills, 9.4 min |
+| 100 | Level 12, 281 kills, 25.8 min | Level 11, 226 kills, 18.3 min | Level 9, 174 kills, 12.5 min |
 
-Faster typing always gets you further. With the other two guns the results are much the same: at 60 words per minute on Normal, level 7 with 115 kills (laser rifle) and 118 (pistol).
+Faster typing always gets you further. With the other two guns the results were much the same before that change: at 60 words per minute on Normal, level 7 with 115 kills (laser rifle) and 118 (pistol).
+
+Alone with The Conductor, 40 simulated fights each: he reached almost everybody who types 10 words per minute (38 of 40), 8 of 40 at 15, and hardly anybody from 20 on. In a run his crowd makes it harder.
 
 ### 10.7 Choices made while building [Added]
 

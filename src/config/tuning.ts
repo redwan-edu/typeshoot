@@ -200,16 +200,20 @@ export const ATTACKS = {
   /** Long enough to type the word of a shield. */
   spit: { warning: 1.9, travel: 0.45, width: 1.2, cooldown: 5 },
   lunge: { warning: 1.5, travel: 0.42, width: 1.2, cooldown: 7 },
-  /** Sweeps the half of the walkway you stand on, and a little beyond the middle. */
-  swing: { warning: 1.5, travel: 0.4, width: 4, cooldown: 8 },
+  /** Sweeps the half of the walkway you stand on, and a little beyond the middle. Long enough for a long word. */
+  swing: { warning: 2.3, travel: 0.4, width: 4, cooldown: 7 },
 } as const;
 export type AttackKind = keyof typeof ATTACKS;
+
+/** How the lamp goes round over his head, in radians per second: from this speed, and so much faster every second. */
+export const WHIRL = { from: 2.4, faster: 4 } as const;
 
 export const ATTACK_FIRST_DELAY = 1.5;
 /** Where the lamp's sweep ends, past the end of the walkway. */
 export const SWING_END = 3.6;
-/** The Brute lunges from between these distances. */
+/** The Brute lunges from between these distances, and The Conductor swings his lamp from this close. */
 export const LUNGE_RANGE = [4, 9] as const;
+export const SWING_RANGE = 8.5;
 
 /** Zombies that come this close to the barricade can strike you. */
 export const ARRIVED = 0.62;
@@ -253,7 +257,7 @@ export const ZOMBIES: Record<ZombieKind, ZombieRules> = {
   bloater: { speed: 1.0, stopAt: 0, headHeight: 1.7, radius: 0.55, words: 1, level: 4, share: 1.6 },
   screamer: { speed: 1.2, stopAt: 0, headHeight: 1.6, radius: 0.36, words: 1, level: 4, share: 1.2, most: 1, wordSize: 'longest' },
   brute: { speed: 1.0, stopAt: 0, headHeight: 2.1, radius: 0.6, attack: 'lunge', words: 3, level: 5, share: 1, most: 2 },
-  conductor: { speed: 0.8, stopAt: 8, headHeight: 2.6, radius: 0.7, attack: 'swing', master: true, words: 4, wordsFrom: 16, hurry: { until: 9, speed: 2.4 }, level: 3, share: 0 },
+  conductor: { speed: 0.32, stopAt: 0, headHeight: 2.6, radius: 0.7, attack: 'swing', master: true, words: 4, wordsFrom: 16, hurry: { until: 9, speed: 2.4 }, level: 3, share: 0 },
   hive: { speed: 0.5, stopAt: 0, headHeight: 1.2, radius: 1.3, master: true, words: 10, wordsFrom: 21, hurry: { until: 20, speed: 1.4 }, level: 5, share: 0 },
 };
 
@@ -280,6 +284,30 @@ export const MASTERS = {
   apart: 5,
   /** The station goes dark after each section of The Conductor's sentence. */
   blackout: 2,
+} as const;
+
+/** What holds The Conductor up on his way to you, in metres and seconds. */
+export const CONDUCTOR = {
+  /** Each section of his sentence throws him back a little. */
+  recoil: { by: 0.8, lasts: 0.9 },
+  /** So does his own lamp, when it bounces off your shield. */
+  rebound: { by: 1.2, lasts: 1.2 },
+} as const;
+
+/**
+ * Once The Conductor has reached the barricade, a foot away from it, he brings his lamp down on your head. No shield,
+ * no step aside and no last word can save you then, whatever health you have left. Times are in seconds.
+ */
+export const BLOW = {
+  /** He raises the lamp over you first, and it strikes at this moment. */
+  lands: 1.25,
+  /** He steps in front of you meanwhile: at most so far to the side, and up to here. */
+  aside: 1.6,
+  stands: 0.7,
+  /** When the others stand in his way there, he strikes over their heads, from this many metres further back. */
+  over: 2.4,
+  /** You reel, your knees give way, and your back hits the walkway. */
+  floor: 2.75,
 } as const;
 
 const degrees = (all: readonly number[]): readonly number[] => all.map((angle) => (angle * Math.PI) / 180);
@@ -327,9 +355,9 @@ export const SHIELD = {
   /**
    * How long you get to type its word depends on how fast you type yourself: so many seconds to see it, and then your
    * own time for each letter with some to spare. The warning is never shorter than for everyone else, nor longer than
-   * `most` times that.
+   * `most` times that. The word against the lamp is a long one, so there it can be more.
    */
-  look: 0.9, spare: 1.25, most: 1.9,
+  look: 0.9, spare: 1.25, most: 1.9, mostLong: 2.6,
 } as const;
 
 /** What The Hive does once it reaches the barricade. Whatever health you have left, this is the end. Times are in seconds. */

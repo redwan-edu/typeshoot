@@ -70,13 +70,16 @@ export class Bot {
     this.busy += (12 / skill.wpm) * (0.7 + 0.6 * this.random()) * awkward(word.text);
   }
 
-  /** The word that stops the poison, if you can still make it. */
+  /** The word that stops the poison or the lamp, if you can still make it. */
   private shield(): Target | null {
     const { sim, skill } = this;
     const { shield } = sim;
     if (!skill.shields || !shield || shield.up) return null;
     const { text, typed } = shield.word;
-    const left = Math.max(...sim.globs.map((g) => g.timeLeft), sim.attack?.timeLeft ?? 0);
+    // The warning runs slower for slow typists.
+    const flies = sim.attack ? ATTACKS[sim.attack.kind].travel : POISON.travel;
+    const lands = Math.max(...sim.globs.map((g) => g.timeLeft), sim.attack?.timeLeft ?? 0);
+    const left = flies + Math.max(0, lands - flies) * sim['patience'];
     const needs = (typed > 0 ? 0 : skill.look * 0.7) + (text.length - typed) * (12 / skill.wpm) * awkward(text);
     return typed > 0 || needs < left ? { word: shield.word, zombie: null, shield: true } : null;
   }
@@ -121,7 +124,7 @@ export class Bot {
     const { sim } = this;
     const { attack, player } = sim;
     if (this.evade()) return;
-    if (attack && !this.dodge && !(attack.kind === 'spit' && this.safe)) {
+    if (attack && !this.dodge && !(attack.kind !== 'lunge' && this.safe)) {
       const { warning, travel } = ATTACKS[attack.kind];
       const clear = [attack.low - 0.15, attack.high + 0.15].filter((x) => Math.abs(x) <= PLAYER.halfWidth).sort((a, b) => Math.abs(a - player.x) - Math.abs(b - player.x))[0] ?? 0;
       const inside = player.x > attack.low - 0.1 && player.x < attack.high + 0.1;

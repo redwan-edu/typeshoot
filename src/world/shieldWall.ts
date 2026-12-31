@@ -28,10 +28,12 @@ interface Wall {
   /** Seconds since it was raised, and since it began to dissolve. */
   age: number;
   gone: number | null;
+  /** What hits it stays on it and runs down. Not so with a lamp. */
+  wet: boolean;
   readonly hits: Hit[];
 }
 
-/** The blue walls that stop poison. It bursts on them, runs down the outside, and drips off. */
+/** The blue walls. Poison bursts on them, runs down the outside, and drips off. A lamp bounces off, and shakes them. */
 export class ShieldWalls {
   readonly group = new THREE.Group();
   private readonly walls: readonly Wall[];
@@ -45,18 +47,18 @@ export class ShieldWalls {
       mesh.position.set(0, BOTTOM, WALL_AT);
       mesh.visible = false;
       this.group.add(mesh);
-      return { mesh, area: { low: 0, high: 0 }, age: 0, gone: 0, hits: [] };
+      return { mesh, area: { low: 0, high: 0 }, age: 0, gone: 0, wet: true, hits: [] };
     });
   }
 
-  /** `colour` is the one of the poison, `playerX` where the light spreads from. */
-  raise(areas: readonly Area[], colour: THREE.Color, playerX: number): void {
+  /** `colour` is the one of the poison, or null for something hard. `playerX` is where the light spreads from. */
+  raise(areas: readonly Area[], colour: THREE.Color | null, playerX: number): void {
     for (const area of areas) {
       // One that is out of sight, or else the one that has been dissolving for the longest.
       const wall = this.walls.reduce((best, w) => ((w.mesh.visible ? (w.gone ?? -1) : 9) > (best.mesh.visible ? (best.gone ?? -1) : 9) ? w : best));
       const { mesh, hits } = wall;
       const [low, high] = [Math.max(area.low, -PLAYER.halfWidth - 0.6), Math.min(area.high, PLAYER.halfWidth + 0.6)];
-      Object.assign(wall, { area: { low, high }, age: 0, gone: null });
+      Object.assign(wall, { area: { low, high }, age: 0, gone: null, wet: colour !== null });
       hits.length = 0;
       mesh.visible = true;
       mesh.position.x = (low + high) / 2;
@@ -64,11 +66,12 @@ export class ShieldWalls {
       const values = mesh.material.uniforms;
       values.uSize!.value.set(high - low, TOP - BOTTOM);
       values.uFrom!.value = wordPlace({ low, high }, playerX) - low;
-      values.uPoison!.value.copy(colour);
+      values.uWet!.value = colour ? 1 : 0;
+      if (colour) values.uPoison!.value.copy(colour);
     }
   }
 
-  /** A lump bursts here. */
+  /** A lump bursts here, or the lamp strikes. */
   hit(x: number, y: number): void {
     const wall = this.walls.find(({ mesh, gone, area }) => mesh.visible && gone === null && x >= area.low - 0.05 && x <= area.high + 0.05);
     if (!wall) return;
@@ -81,6 +84,7 @@ export class ShieldWalls {
     for (const wall of this.walls) {
       if (!wall.mesh.visible || wall.gone !== null) continue;
       wall.gone = 0;
+      if (!wall.wet) continue;
       for (const { x, y } of wall.hits) {
         for (let i = 0; i < 26; i++) {
           const down = Math.random();
@@ -111,7 +115,7 @@ export class ShieldWalls {
         hit.age += dt;
         spot.set(hit.x, hit.y, hit.age);
         // It drips off where the longest runs have come to.
-        if (dt > 0 && wall.gone === null && hit.age > 0.12 && Math.random() < dt * 55) {
+        if (wall.wet && dt > 0 && wall.gone === null && hit.age > 0.12 && Math.random() < dt * 55) {
           const low = Math.max(0, hit.y - 0.2 - Math.random() * 1.9 * hit.age);
           this.drip(at.set(wall.area.low + hit.x + (Math.random() - 0.5) * 0.46, BOTTOM + low, WALL_AT - 0.02), speed.set(0, -0.6, -0.06), 1);
         }
@@ -124,9 +128,9 @@ export class ShieldWalls {
   }
 }
 
-/** Where along a mark its word stands: in the middle, or in front of you if the mark is wide. */
+/** Where along a mark its word stands: in the middle, or as far in front of you as a long word has room if the mark is wide. */
 export function wordPlace({ low, high }: Area, playerX: number): number {
-  const [middle, room] = [(low + high) / 2, Math.max(0, (high - low) / 2 - 0.8)];
+  const [middle, room] = [(low + high) / 2, Math.max(0, (high - low) / 2 - 0.5)];
   return middle + Math.min(room, Math.max(-room, playerX - middle));
 }
 
@@ -135,7 +139,7 @@ function makeMaterial(): THREE.ShaderMaterial {
     // The blue is light that is added; the poison covers what is behind it.
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: {
-      uBlue: { value: BLUE }, uPoison: { value: new THREE.Color() }, uSize: { value: new THREE.Vector2(1, 1) }, uFrom: { value: 0 },
+      uBlue: { value: BLUE }, uPoison: { value: new THREE.Color() }, uSize: { value: new THREE.Vector2(1, 1) }, uFrom: { value: 0 }, uWet: { value: 1 },
       uTime: { value: 0 }, uRaised: { value: 0 }, uGone: { value: 0 }, uHits: { value: Array.from({ length: HITS }, () => new THREE.Vector3(0, 0, -1)) },
     },
     vertexShader: /* glsl */ `
@@ -144,7 +148,7 @@ function makeMaterial(): THREE.ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform vec3 uBlue, uPoison, uHits[ ${HITS} ];
       uniform vec2 uSize;
-      uniform float uFrom, uTime, uRaised, uGone;
+      uniform float uFrom, uTime, uRaised, uGone, uWet;
       varying vec2 vAt;
       float chance( float n ) { return fract( sin( n * 127.1 ) * 43758.5453 ); }
       float chance( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
@@ -243,11 +247,12 @@ function makeMaterial(): THREE.ShaderMaterial {
           if ( age < 0.0 || age > 0.9 ) continue;
           float d = length( centre - uHits[ i ].xy );
           float ring = exp( - pow( ( d - age * 3.1 ) * 5.5, 2.0 ) ) * exp( - age * 3.6 );
-          glow += ring * ( 0.05 + 0.26 * grid ) + 0.16 * exp( - d * 6.0 ) * exp( - age * 9.0 );
+          // Something heavy shakes all of it.
+          glow += ( ring * ( 0.05 + 0.26 * grid ) + 0.16 * exp( - d * 6.0 ) * exp( - age * 9.0 ) ) * mix( 2.6, 1.0, uWet );
         }
         glow *= on * left;
 
-        float wet = wetAt( at ) * on * smoothstep( 0.55, 0.0, uGone );
+        float wet = uWet > 0.0 ? wetAt( at ) * on * smoothstep( 0.55, 0.0, uGone ) : 0.0;
         // Its own bumps catch the light from above, and the blue behind it shines through the thin rim.
         vec2 slope = vec2( dFdx( wet ), dFdy( wet ) ) / max( 1e-4, fwidth( at.y ) ) * 0.026;
         vec3 bump = normalize( vec3( - slope, 1.0 ) );

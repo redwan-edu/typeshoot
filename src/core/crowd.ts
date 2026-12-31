@@ -39,6 +39,17 @@ const hemmedIn = (z: Walker, others: readonly Walker[], side: number): boolean =
   return others.some((o) => o !== z && Math.abs(o.distance - z.distance) < radius && (o.x - z.x) * side > 0 && Math.abs(o.x - z.x) < radius + ZOMBIES[o.kind].radius + 0.03);
 };
 
+/** Whether it has come as far as it can, at the barricade or right behind those who are there. */
+export const planted = ({ kind, distance, speed }: Walker): boolean => ZOMBIES[kind].stopAt === 0 && speed < 0.3 && distance <= nearest(kind) + SWIPE.over;
+
+/** Whether somebody who can't get any further stands right in front of it. */
+export const blocked = (z: Walker, others: readonly Walker[]): boolean =>
+  others.some((o) => {
+    // A little more than the gap at which it stops behind them.
+    const need = ZOMBIES[z.kind].radius + ZOMBIES[o.kind].radius + 0.3;
+    return o !== z && planted(o) && o.distance < z.distance && z.distance - o.distance - (ZOMBIES[o.kind].tail ?? 0) < need && Math.abs(o.x - z.x) < need;
+  });
+
 /** At the barricade a zombie shuffles sideways to stay in front of you, as far as the others let it. */
 export function shuffle(z: Walker, others: readonly Walker[], speed: number, playerX: number, dt: number): void {
   const { radius } = ZOMBIES[z.kind];
@@ -56,13 +67,14 @@ export function step(z: Walker, others: readonly Walker[], speed: number, player
   const { radius, stopAt } = ZOMBIES[z.kind];
   const goal = nearest(z.kind);
   let pace = z.distance > goal ? speed : 0;
-  // They come for you: the closer they are, the more they leave their lane.
-  const pull = between((7 - z.distance) / 5.5, 0, 1) * 0.7;
+  // They come for you: the closer they are, the more they leave their lane. The Conductor comes for nobody else.
+  const tall = z.kind === 'conductor';
+  const pull = between((7 - z.distance) / 5.5, 0, 1) * (tall ? 1 : 0.7);
   let aimX = z.lane + (between(playerX, -3, 3) - z.lane) * (stopAt > 0 ? 0 : pull);
 
   for (const o of others) {
-    // The Hive waits for nobody. It pushes through.
-    if (o === z || z.kind === 'hive') continue;
+    // The Hive waits for nobody. It pushes through. So does The Conductor, but not where they stand packed at the barricade.
+    if (o === z || z.kind === 'hive' || (tall && !ZOMBIES[o.kind].master && !planted(o))) continue;
     const gap = z.distance - o.distance;
     const need = radius + ZOMBIES[o.kind].radius + 0.1;
     const tail = ZOMBIES[o.kind].tail ?? 0;
@@ -75,8 +87,8 @@ export function step(z: Walker, others: readonly Walker[], speed: number, player
     if (sides.length > 0) aimX = sides.reduce((a, b) => (Math.abs(b - z.x) < Math.abs(a - z.x) ? b : a));
     if (gap - tail < need + 0.12) pace = Math.min(pace, o.speed);
   }
-  // Whoever has already stopped makes way for The Hive that comes rolling from behind.
-  const hive = pace > 0 || z.kind === 'hive' ? undefined : others.find((o) => o.kind === 'hive' && o.distance > z.distance - 1 && o.distance < z.distance + MAKE_WAY);
+  // Whoever has already stopped makes way for The Hive that comes rolling from behind, and so does The Conductor, who is slower.
+  const hive = (pace > 0 && !tall) || z.kind === 'hive' ? undefined : others.find((o) => o.kind === 'hive' && o.distance > z.distance - 1 && o.distance < z.distance + MAKE_WAY);
   if (hive) {
     const need = radius + ZOMBIES.hive.radius + 0.15;
     const [left, right] = roomAt(z.distance, radius);

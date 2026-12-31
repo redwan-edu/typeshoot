@@ -64,8 +64,11 @@ export function startDevTools(access: Access): void {
     'attack now': playing((sim) => {
       for (const z of sim.zombies) {
         const { attack, stopAt } = ZOMBIES[z.kind];
-        if (attack) Object.assign(z, { attackIn: 0, distance: Math.min(z.distance, attack === 'lunge' ? 8 : stopAt) });
+        if (attack) Object.assign(z, { attackIn: 0, distance: Math.min(z.distance, attack === 'spit' ? stopAt : 8) });
       }
+    }),
+    'master reaches you': playing((sim) => {
+      for (const z of sim.zombies) if (ZOMBIES[z.kind].master) z.distance = Math.min(z.distance, 2);
     }),
     'only mine': playing((sim) => {
       sim.spawningOff = !sim.spawningOff;

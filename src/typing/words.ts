@@ -1,5 +1,5 @@
 import { WORDS_BY_GRADE } from './grades';
-import { SENTENCES } from './wordLists';
+import { SENTENCES, THREE_SYLLABLES } from './wordLists';
 
 /** Which words suit: any of these grades, always a short one, one of the longest there are, or one you can type in a moment. */
 export type WordSize = 'any' | 'short' | 'longest' | 'quick';
@@ -23,6 +23,7 @@ export interface Wish {
 export class WordBag {
   private readonly used = new Set<string>();
   private readonly spoken = new Set<number>();
+  private readonly called = new Set<string>();
 
   constructor(private readonly random: () => number) {}
 
@@ -43,6 +44,16 @@ export class WordBag {
     if (pool.length === 0) return null;
     const word = this.from(size === 'longest' ? [...pool].sort((a, b) => b.length - a.length).slice(0, LONGEST) : pool);
     this.used.add(word);
+    return word;
+  }
+
+  /** A long word of three syllables. None comes back before all that fit have been used. */
+  long(blocked: ReadonlySet<string>): string | null {
+    const fits = THREE_SYLLABLES.filter((word) => !blocked.has(word[0]!));
+    if (fits.length === 0) return null;
+    if (fits.every((word) => this.called.has(word))) for (const word of fits) this.called.delete(word);
+    const word = this.from(fits.filter((word) => !this.called.has(word)));
+    this.called.add(word);
     return word;
   }
 

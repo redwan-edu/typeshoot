@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { QUALITY, type Quality } from '../config/quality';
 import { Assets } from '../world/assets';
 import { Station, resizeShadow } from '../world/station';
-import { ATTACKS, BREACH, DEATH, HIVE, POISON, SWIPE, ZOMBIES } from '../config/tuning';
+import { ATTACKS, BLOW, BREACH, DEATH, HIVE, POISON, SWIPE, ZOMBIES } from '../config/tuning';
 import { ROUTES, lastsFor, follow, type Entrance } from '../zombies/entrances';
 import { fallOf } from '../zombies/falls';
 import { loadMoves, type Moves } from '../zombies/moves';
@@ -27,7 +27,7 @@ const PLACES: Record<string, [number, number]> = {
 const OPTIONS = {
   type: [...TYPES, LINE_UP],
   outfit: ['all', 'a', 'b', 'c'],
-  pose: ['stand', 'walk', 'attack', 'strike', 'pounce', 'thrown', 'throw', 'breach', 'fall', ...Object.keys(ROUTES)],
+  pose: ['stand', 'walk', 'attack', 'strike', 'pounce', 'thrown', 'throw', 'breach', 'blow', 'fall', ...Object.keys(ROUTES)],
   place: Object.keys(PLACES),
   detail: ['by distance', '0', '1', '2'],
   look: ['real', 'outline'],
@@ -197,6 +197,10 @@ function perform(x: number, distance: number, puppet: Puppet, time: number): Pup
   if (pose === 'breach') {
     const t = time % (BREACH.rears + 4);
     return { ...still, distance: 1.45, doing: t < BREACH.rears ? { name: 'breaching', time: t } : { name: 'walking' } };
+  }
+  if (pose === 'blow') {
+    const t = time % (BLOW.lands + 3);
+    return { ...still, eye: new THREE.Vector3(x, 2, -distance + 2.2), doing: t < BLOW.lands + 2 ? { name: 'smiting', time: t, from: { x, distance }, to: { x, distance } } : { name: 'walking' } };
   }
   if (pose === 'walk') {
     // On the spot would slide, so it walks a round of two metres and starts again.

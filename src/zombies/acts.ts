@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ATTACKS, DEATH, KNEELS, STUMBLE, SWIPE, ZOMBIES, nearest, type ZombieKind } from '../config/tuning';
+import { ATTACKS, BLOW, DEATH, KNEELS, STUMBLE, SWIPE, ZOMBIES, nearest, type ZombieKind } from '../config/tuning';
 import type { Doing, Hand } from '../core/simulation';
 import { smooth } from '../player/motion';
 import { aim, lean, noise, type Stride } from './motion';
@@ -198,6 +198,16 @@ export class Acts {
       case 'attacking':
         glow = this.attack(doing, wish);
         break;
+      case 'smiting': {
+        // Draws himself up to his full height, throws all of it into the blow, and stays bent over you.
+        const { time } = doing;
+        const up = smooth(0, 0.7, time);
+        const down = smooth(BLOW.lands - 0.24, BLOW.lands + 0.04, time);
+        const after = smooth(BLOW.lands + 0.6, BLOW.lands + 1.6, time);
+        Object.assign(wish, { reach: 0, bend: -20 * up * (1 - down) + (44 - 18 * after) * down, nod: 6 * up * (1 - down) - 24 * down, twist: (16 * up * (1 - down) - 26 * down) * (1 - after), jaw: 0.75 * up, shiver: 0.5 * up * (1 - down) });
+        glow = 1 + 5 * up * (1 - 0.5 * after);
+        break;
+      }
       case 'reeling': {
         const s = smooth(1.1, 0.2, doing.time);
         Object.assign(wish, { reach: 0, bend: -20 * s + 14 * smooth(0.9, 1.4, doing.time) * smooth(2.2, 1.7, doing.time), spread: 0.8 * s, nod: 16 * s, jaw: 0.35 });

@@ -236,7 +236,8 @@ describe('dodging', () => {
   /** One attacker, in the place it attacks from. */
   const attackers: About[] = [
     { kind: 'spitter', distance: ZOMBIES.spitter.stopAt, attackIn: 0 },
-    { kind: 'conductor', distance: ZOMBIES.conductor.stopAt, attackIn: 0 },
+    { kind: 'conductor', distance: 8, attackIn: 0 },
+    { kind: 'conductor', distance: 2, attackIn: 0 },
     { kind: 'brute', distance: LUNGE_RANGE[1] - 0.1, attackIn: 0 },
     { kind: 'brute', distance: LUNGE_RANGE[0] + 0.5, attackIn: 0 },
   ];

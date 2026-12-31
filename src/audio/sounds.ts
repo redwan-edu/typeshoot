@@ -7,7 +7,7 @@ import { Music, type MusicState } from './music';
 import type { Mark } from '../player/reload';
 import { speakers } from './speakers';
 import { breaths, locked, type Breath } from './voices';
-import { EXPRESS, POISON, STRIKES, type AttackKind, type Floor, type PowerKind, type ZombieKind } from '../config/tuning';
+import { BLOW, EXPRESS, POISON, STRIKES, WHIRL, type AttackKind, type Floor, type PowerKind, type ZombieKind } from '../config/tuning';
 
 /** A sound that starts at once and dies away. Times in seconds, `pan` from -1 (left) to 1 (right). */
 interface Shape {
@@ -479,10 +479,13 @@ export class Sounds {
       this.hiss({ filter: 'bandpass', freq: 620, to: 420, q: 1.6, gain: 0.42, attack: 0.25, decay: 1.1, pan, hall: 0.7 });
     } else {
       // The lamp whirls round, faster and faster.
-      [0.18, 0.62, 0.95, 1.2, 1.4].forEach((delay, i) => {
+      const { from, faster } = WHIRL;
+      for (let i = 0; i < 5; i++) {
+        // It passes in front of him with every half turn.
+        const delay = ((Math.sqrt(from * from + 2 * faster * Math.PI * (i + 0.6)) - from) / faster) * slower;
         this.hiss({ filter: 'bandpass', freq: 300 + i * 70, to: 900 + i * 160, q: 1.4, gain: 0.32 + i * 0.05, attack: 0.09, decay: 0.16, delay, pan: Math.sin(i * 2.2) * 0.6, hall: 0.3 });
         this.tone({ freq: HEAVY_METAL[i % 6]! * 3.1, gain: 0.05, attack: 0.001, decay: 0.2, delay: delay + 0.05, pan, hall: 0.6 });
-      });
+      }
     }
   }
 
@@ -544,6 +547,36 @@ export class Sounds {
     // It sizzles, and the drops patter on the ground.
     this.hiss({ filter: 'highpass', freq: 4600, gain: 0.13, attack: 0.05, decay: 0.8, delay: 0.05, pan });
     for (let i = 0; i < 9; i++) this.drop(0.18 + this.random() * 0.95, 0.12, pan + (this.random() - 0.5) * 0.3);
+  }
+
+  /** The Conductor's lamp strikes the shield, and bounces off. */
+  clang(pan: number): void {
+    this.tone({ freq: 210, to: 46, glide: 0.2, gain: 0.95, attack: 0.001, decay: 0.5, pan, hall: 0.6 });
+    this.hiss({ filter: 'bandpass', freq: 3000, to: 500, q: 0.7, gain: 0.8, attack: 0.001, decay: 0.12, pan, hall: 0.5 });
+    HEAVY_METAL.forEach((freq, i) => this.tone({ freq: freq * 1.5 * (1 + this.random() * 0.03), gain: 0.2 / (1 + i * 0.35), attack: 0.001, decay: 1.1 - i * 0.12, pan, hall: 0.8 }));
+    // The wall hums under it, and the chain rattles back.
+    [1, 1.5, 2.02].forEach((times, i) => this.tone({ freq: 415 * times, to: 380 * times, gain: 0.13 / (1 + i * 0.5), attack: 0.002, decay: 0.8, pan, hall: 0.6 }));
+    for (let i = 0; i < 9; i++) this.tone({ freq: PLATE[i % 5]! * (3 + this.random()), gain: 0.06, attack: 0.001, decay: 0.07, delay: 0.12 + i * 0.05 + this.random() * 0.03, pan, hall: 0.5 });
+  }
+
+  /** The Conductor has reached you: a roar, the chain runs up after the lamp, and then it comes down. */
+  lifts(pan: number): void {
+    this.roar(1.2, 52, 0.75, pan);
+    this.roar(1.0, 79, 0.4, pan);
+    for (let i = 0; i < 12; i++) this.tone({ freq: PLATE[i % 5]! * (2.4 + i * 0.12), gain: 0.05 + i * 0.004, attack: 0.001, decay: 0.09, delay: 0.1 + i * 0.05 + this.random() * 0.02, pan, hall: 0.5 });
+    this.hiss({ filter: 'bandpass', freq: 260, to: 1900, q: 1.1, gain: 0.95, attack: 0.24, decay: 0.06, delay: BLOW.lands - 0.26, pan, hall: 0.3 });
+  }
+
+  /** The lamp comes down on your head. After that there is only the ringing in your ears. */
+  blow(): void {
+    this.tone({ freq: 104, to: 22, gain: 1, attack: 0.001, decay: 0.75, hall: 0.4 });
+    this.hiss({ filter: 'lowpass', freq: 2600, to: 120, gain: 1, attack: 0.001, decay: 0.26 });
+    HEAVY_METAL.forEach((freq, i) => this.tone({ freq: freq * 0.9 * (1 + this.random() * 0.03), gain: 0.26 / (1 + i * 0.4), attack: 0.001, decay: 1.5 - i * 0.18, hall: 0.8 }));
+    // The visor bursts.
+    for (let i = 0; i < 10; i++) this.hiss({ filter: 'highpass', freq: 4700, gain: 0.4 / (1 + i * 0.3), attack: 0.0005, decay: 0.024, delay: i < 4 ? i * 0.011 : 0.05 + this.random() * 0.45, pan: this.random() - 0.5 });
+    this.tone({ freq: 3150, gain: 0.11, attack: 0.05, decay: 3.4 });
+    this.tone({ freq: 3187, gain: 0.08, attack: 0.05, decay: 3 });
+    this.tone({ freq: 58, to: 41, gain: 0.5, attack: 0.3, decay: 2.2 });
   }
 
   /** The shield goes out. */

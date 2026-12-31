@@ -40,14 +40,12 @@ describe('walking', () => {
     }
   });
 
-  it('stops the Spitter at 12 metres, The Conductor at 8, and gives The Hive about 40 seconds from 20 metres until it rears up', () => {
-    for (const [kind, stop] of [['spitter', 12], ['conductor', 8]] as const) {
-      const sim = new Simulation(seeded(5));
-      sim.spawningOff = sim.damageOff = true;
-      sim.zombies = [makeZombie({ id: 1, kind, word: 'dark' })];
-      for (let t = 0; t < 40; t += STEP) sim.update(STEP);
-      expect(sim.zombies[0]!.distance).toBeCloseTo(stop, 1);
-    }
+  it('stops the Spitter at 12 metres, and gives The Hive about 40 seconds from 20 metres until it rears up', () => {
+    const spitter = new Simulation(seeded(5));
+    spitter.spawningOff = spitter.damageOff = true;
+    spitter.zombies = [makeZombie({ id: 1, kind: 'spitter', word: 'dark' })];
+    for (let t = 0; t < 40; t += STEP) spitter.update(STEP);
+    expect(spitter.zombies[0]!.distance).toBeCloseTo(12, 1);
     const sim = new Simulation(seeded(5));
     sim.spawningOff = sim.damageOff = true;
     sim.zombies = [makeZombie({ id: 1, kind: 'hive', word: 'dark' })];
@@ -257,7 +255,8 @@ describe('the shockwave', () => {
     sim.shockwave();
     for (let t = 0; t < 1.5; t += STEP) sim.update(STEP);
     expect(sim.zombies.find((z) => z.kind === 'hive')!.distance).toBeLessThan(6);
-    expect(sim.zombies.find((z) => z.kind === 'conductor')!.distance).toBeCloseTo(8, 1);
+    // He walks on as if nothing had happened.
+    expect(sim.zombies.find((z) => z.kind === 'conductor')!.distance).toBeCloseTo(8 - 1.5 * ZOMBIES.conductor.speed, 1);
   });
 });
 
