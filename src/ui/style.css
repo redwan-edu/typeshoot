@@ -265,17 +265,17 @@ body:has(#screen:not([hidden])) :is(#current, #crosshair), body:has(#screen:not(
 #screen[data-screen="paused"] > .menu { grid-area: 4 / 1 / 5 / 2; }
 #screen[data-screen="paused"] > .keys { grid-area: 1 / 2 / 6 / 3; }
 /* On the title the name is on top, the menu at the bottom, and what the keys do runs down the right edge. */
-#screen[data-screen="title"] { grid-template: auto auto auto minmax(0, 1fr) / auto minmax(0, 1fr); place-content: stretch; padding-right: 20px; background: linear-gradient(90deg, rgb(8 6 4 / 0.86), rgb(8 6 4 / 0.5) 34%, rgb(8 6 4 / 0.04) 58%, rgb(8 6 4 / 0.14) 72%, rgb(8 6 4 / 0.84)); }
+#screen[data-screen="title"] { --name: clamp(40px, min(7.4vw, 12.5vh), 106px); grid-template: auto auto auto minmax(0, 1fr) / auto minmax(0, 1fr); place-content: stretch; padding-right: 20px; background: linear-gradient(90deg, rgb(8 6 4 / 0.86), rgb(8 6 4 / 0.5) 34%, rgb(8 6 4 / 0.04) 58%, rgb(8 6 4 / 0.14) 72%, rgb(8 6 4 / 0.84)); }
 /* Every part has its place, or the name would make way for the instructions. */
 #screen[data-screen="title"] > h1 { grid-area: 1 / 1 / 2 / -1; }
 #screen[data-screen="title"] > .tape { grid-area: 2 / 1 / 3 / -1; }
-#screen[data-screen="title"] > .motto { grid-area: 3 / 1 / 4 / -1; margin: 0; font: 800 clamp(17px, 2.3vw, 30px)/1.1 var(--stencil); letter-spacing: 0.05em; text-transform: uppercase; color: var(--bone); }
+#screen[data-screen="title"] > .motto { grid-area: 3 / 1 / 4 / -1; margin: 0; font: 800 max(16px, calc(0.29 * var(--name)))/1.1 var(--stencil); letter-spacing: 0.05em; text-transform: uppercase; color: var(--bone); }
 #screen[data-screen="title"] > .menu { grid-area: 4 / 1 / 5 / 2; }
-#screen[data-screen="title"] h1 { font-size: clamp(48px, min(13vw, 22vh), 190px); line-height: 0.84; white-space: nowrap; }
+#screen[data-screen="title"] h1 { font-size: var(--name); line-height: 0.84; white-space: nowrap; }
 #screen[data-screen="title"] h1 em { font-style: normal; color: var(--blood); }
 #screen .tape { width: min(100%, 520px); height: 12px; margin: 4px 0 10px; background: var(--hazard); mask: var(--wear) 90px 60px / 380px; }
 /* As long as the name above it. */
-#screen[data-screen="title"] .tape { width: calc(4.6 * clamp(48px, min(13vw, 22vh), 190px)); }
+#screen[data-screen="title"] .tape { width: calc(5.6 * var(--name)); }
 #screen .menu { display: grid; justify-items: start; align-self: end; gap: 4px; }
 #screen .menu button { min-width: 270px; padding: 10px 30px 9px; background: none; box-shadow: none; font-size: 26px; text-align: left; color: #cfc6b2; }
 #screen .menu button:is(:focus, :hover), #screen .menu:not(:has(button:is(:focus, :hover))) button:not(.quiet) { background: var(--grime), var(--rust); color: #140b03; }
@@ -477,7 +477,7 @@ body:has(#screen[data-screen="paused"]:not([hidden])) :is(#lesson, #sign, #weapo
 #screen .page > output { grid-column: 1 / -1; padding: 8px 16px; background: var(--plate); color: #a5dc92; }
 #screen .page > output.wrong { color: #ff9d8c; }
 #screen :is(section, .board) button.danger { color: #ff9d8c; box-shadow: inset 0 0 0 1px #b8442f; }
-#screen :is(section, .board) button[aria-busy="true"] { cursor: progress; animation: working 1.2s ease-in-out infinite; }
+#screen :is(section, .board) button[aria-busy="true"], #screen > button[aria-busy="true"] { cursor: progress; animation: working 1.2s ease-in-out infinite; }
 @keyframes working { 50% { opacity: 0.45; } }
 
 /* The name of a field is above it. */

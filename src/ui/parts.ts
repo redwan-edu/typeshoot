@@ -5,6 +5,17 @@ export interface Page {
   body: HTMLElement;
   /** False once the player has left it. */
   isOpen(): boolean;
+  /** Saves what is written there. False if that can't be: then there is something to read before you go. */
+  keep?: (() => Promise<boolean>) | undefined;
+}
+
+/** Milliseconds. By then it is safe on this computer, and only the server is slow. */
+const PATIENCE = 3000;
+
+/** The button that closes a page. Nothing you have written there gets lost. */
+export async function leave(page: Page, close: () => void): Promise<void> {
+  const kept = await Promise.race([page.keep?.() ?? true, new Promise<true>((resolve) => setTimeout(resolve, PATIENCE, true))]);
+  if (kept && page.isOpen()) close();
 }
 
 export const TROUBLE: Readonly<Record<Trouble, string>> = {

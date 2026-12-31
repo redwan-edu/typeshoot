@@ -11,7 +11,7 @@ import { send, shareText } from '../score/share';
 import { typingReport } from '../score/typingReport';
 import { showReport } from './report';
 import { showLeaderboard } from './onlineScreens';
-import type { Page } from './parts';
+import { button, leave, type Page } from './parts';
 import { showPlayer, type Online } from './playerScreen';
 import { Tunnel } from './tunnel';
 
@@ -44,6 +44,7 @@ export class Screens {
   private readonly root = document.getElementById('screen')!;
   /** Settings, leaderboards or your player are open on top of a menu. */
   pageOpen = false;
+  private page: Page | null = null;
   private player: Page | null = null;
   /** Paused in the middle of a run. */
   private running = false;
@@ -198,9 +199,10 @@ export class Screens {
     return element;
   }
 
-  /** Returns true if a page was open on top of the menu and is now closed. */
+  /** Closes a page on top of the menu at once, and saves what is written there meanwhile. Returns false if none was open. */
   closePage(): boolean {
     if (!this.pageOpen) return false;
+    void this.page?.keep?.();
     this.redraw();
     return true;
   }
@@ -326,8 +328,10 @@ export class Screens {
     this.add('h1', title).className = 'small';
     const body = this.add('div');
     body.className = 'page';
-    if (close) this.button(close, () => this.closePage());
-    return { body, isOpen: () => body.isConnected };
+    const page: Page = { body, isOpen: () => body.isConnected };
+    this.page = page;
+    if (close) button(this.root, close, () => leave(page, () => this.redraw())).focus();
+    return page;
   }
 
   private change<K extends keyof Settings>(key: K, value: Settings[K]): void {
