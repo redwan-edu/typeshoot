@@ -16,9 +16,10 @@ export function showPlayer(page: Page, online: Online, message = '', wrong = fal
   const draw: Draw = (message = '', wrong = false) => {
     if (!isOpen()) return;
     body.replaceChildren();
+    page.keep = undefined;
     body.classList.toggle('player', online.sync.account !== null);
     if (online.sync.account) {
-      nicknamePart(body, online);
+      nicknamePart(page, online);
       accountPart(page, online, draw);
       deletePart(body, online, draw);
     } else entrance(page, online, enter);
@@ -43,7 +44,25 @@ function entrance({ body, isOpen }: Page, { sync, account }: Online, enter: bool
 }
 const BLOCKED = 'Signing in can’t be reached. If you use an ad blocker, switch it off for this page and try again.';
 
-function nicknamePart(body: HTMLElement, { sync }: Online): void {
+/** Saves the nickname in the field and tells how that went. Returns false if you have to choose another. */
+export async function saveNickname(sync: Sync, field: { value: string; focus(): void }, tell: (text: string, wrong: boolean) => void): Promise<boolean> {
+  if (!field.value.trim()) return true;
+  const result = await sync.setNickname(field.value);
+  if (result !== 'unusable') field.value = sync.nickname ?? '';
+  const kept = result === 'saved' || result === 'later';
+  if (!kept) field.focus();
+  tell({
+    saved: 'Saved.',
+    later: 'Saved on this computer. It goes online as soon as the server can be reached.',
+    unusable: 'Use 3 to 16 letters, numbers or spaces, with at least one letter.',
+    refused: 'That name can’t be used. Please choose another.',
+    out: TROUBLE.out,
+  }[result], !kept);
+  return kept;
+}
+
+function nicknamePart(page: Page, { sync }: Online): void {
+  const { body } = page;
   const part = section(body, 'Nickname', 'Shown on the leaderboards. 3 to 16 letters, numbers or spaces.');
   const form = add(part, 'form');
   const line = add(form, 'label');
@@ -53,18 +72,19 @@ function nicknamePart(body: HTMLElement, { sync }: Online): void {
   form.addEventListener('submit', (e) => (e.preventDefault(), save.click()));
   const save = button(form, 'Save', async () => {
     if (!input.value.trim()) return input.focus();
-    const result = await sync.setNickname(input.value);
-    if (result !== 'unusable') input.value = sync.nickname ?? '';
-    // The advice to choose one has been followed.
-    if (result === 'saved') body.querySelector(':scope > output')?.remove();
-    say(part, {
-      saved: 'Saved.',
-      later: 'Saved on this computer. It goes online as soon as the server can be reached.',
-      unusable: 'Use 3 to 16 letters, numbers or spaces, with at least one letter.',
-      refused: 'That name can’t be used. Please choose another.',
-      out: TROUBLE.out,
-    }[result], result !== 'saved' && result !== 'later');
+    await keep();
   });
+  const keep = () => saveNickname(sync, input, (text, wrong) => {
+    // The advice to choose one has been followed.
+    if (!wrong) body.querySelector(':scope > output')?.remove();
+    say(part, text, wrong);
+  });
+  page.keep = keep;
+  // Loading the page again would lose a name that is only written, so the browser asks first.
+  window.onbeforeunload = (e) => {
+    const written = input.value.trim();
+    if (input.isConnected && written && written !== sync.nickname) e.preventDefault();
+  };
   input.value = sync.nickname ?? '';
   if (sync.nicknameRefused) say(part, 'Your last choice can’t be used. Please choose another.', true);
   if (!sync.nickname) input.focus();

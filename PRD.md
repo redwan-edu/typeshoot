@@ -901,7 +901,7 @@ The game never talks to the database directly. Everything goes through the API, 
 - **Your player** shows only what is needed: nickname, account and deleting the account. **Manage account** opens Clerk's page for email address, password, Google, and the devices you are signed in on.
 - **Forgotten password:** a code by email, then a new password. You can choose to sign out everywhere else with it.
 - Signing out sends what is still waiting first, then clears the scores from that browser, so the next person starts fresh.
-- Nicknames are 3 to 16 characters and filtered for offensive words.
+- Nicknames are 3 to 16 characters and filtered for offensive words. Leaving the page saves the one you have written, with **Done** as well as with Escape. If it can't be used, **Done** stays and says why.
 - The transfer code is gone. The account does its job.
 
 ### 9.3 What is stored

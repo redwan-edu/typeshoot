@@ -3,6 +3,8 @@ import type { Bests, Run } from '../src/data/protocol';
 import { talkTo } from '../src/data/server';
 import { MemoryStorage } from '../src/data/storage';
 import { Sync } from '../src/data/sync';
+import { leave } from '../src/ui/parts';
+import { saveNickname } from '../src/ui/playerScreen';
 import { aRun, startServer, type TestServer } from './server';
 
 vi.setConfig({ testTimeout: 20_000, hookTimeout: 60_000 });
@@ -357,6 +359,51 @@ describe('a nickname', () => {
     await at.settle();
     expect([at.sync.nickname, at.sync.status]).toEqual(['Red', 'synced']);
     expect(await server.sql('select nickname from players')).toEqual([{ nickname: 'Red' }]);
+  });
+});
+
+describe('leaving your player with a nickname that is only written', () => {
+  /** The page as far as leaving it goes, with somebody who presses Done. */
+  async function done(at: Awaited<ReturnType<typeof started>>, written: string) {
+    const field = { value: written, focus: vi.fn() };
+    const told: string[] = [];
+    let open = true;
+    await leave({ body: null!, isOpen: () => open, keep: () => saveNickname(at.sync, field, (text) => told.push(text)) }, () => (open = false));
+    return { open, told, written: field.value, chosenAgain: field.focus.mock.calls.length > 0 };
+  }
+
+  it('saves it: it is there after a reload, and on the leaderboard with the score from before', async () => {
+    const at = await started();
+    await at.play({ score: 8175 });
+    await at.settle();
+    expect(await done(at, ' Redwan ')).toMatchObject({ open: false, written: 'Redwan' });
+    const again = await reopened(at);
+    expect(again.sync.nickname).toBe('Redwan');
+    expect(await (await started(undefined, null)).sync.leaderboard('normal', 'week')).toMatchObject([{ nickname: 'Redwan', score: 8175 }]);
+  });
+
+  it.each(['ab', 'sh1thead'])('stays and says why if %s can’t be used', async (name) => {
+    const at = await started();
+    expect(await done(at, name)).toMatchObject({ open: true, told: [expect.stringMatching(/letters|another/)], chosenAgain: true });
+  });
+
+  it('closes without a word if nothing is written, and offline as well', async () => {
+    const at = await started();
+    expect(await done(at, '  ')).toMatchObject({ open: false, told: [] });
+    at.line = 'cut';
+    expect(await done(at, 'Redwan')).toMatchObject({ open: false });
+    at.line = 'open';
+    await at.settle();
+    expect(await server.sql('select nickname from players')).toEqual([{ nickname: 'Redwan' }]);
+  });
+
+  it('does not wait for a server that never answers', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const close = vi.fn();
+    const leaving = leave({ body: null!, isOpen: () => true, keep: () => new Promise(() => {}) }, close);
+    await vi.advanceTimersByTimeAsync(5000);
+    await leaving;
+    expect(close).toHaveBeenCalledOnce();
   });
 });
 
