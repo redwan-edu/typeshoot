@@ -1,7 +1,8 @@
 /** Your player: signing in, and everything about your account. */
+import { signInOpen } from '../data/account';
 import type { Sync } from '../data/sync';
 import type { AccountLayer } from './accountLayer';
-import { TROUBLE, add, button, say, section, type Page } from './parts';
+import { SOON, TROUBLE, add, button, say, section, type Page } from './parts';
 
 export interface Online {
   readonly sync: Sync;
@@ -31,6 +32,7 @@ export function showPlayer(page: Page, online: Online, message = '', wrong = fal
 
 /** For somebody who isn't signed in. */
 function entrance({ body, isOpen }: Page, { sync, account }: Online, enter: boolean): void {
+  if (!signInOpen()) return void section(body, 'Sign in', SOON);
   const part = section(body, 'Sign in', 'Playing needs no account. Sign in to join the leaderboards and to have your scores on every computer.');
   part.classList.add('entrance');
   const { runs } = sync;

@@ -18,6 +18,8 @@ export async function leave(page: Page, close: () => void): Promise<void> {
   if (kept && page.isOpen()) close();
 }
 
+/** While nobody can sign in yet. */
+export const SOON = 'Signing in opens soon. Your scores are kept in this browser and come along.';
 export const TROUBLE: Readonly<Record<Trouble, string>> = {
   offline: 'The server can’t be reached. Try again later.',
   busy: 'Too many tries. Wait a minute, then try again.',

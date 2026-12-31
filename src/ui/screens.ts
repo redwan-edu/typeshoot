@@ -5,6 +5,7 @@ import { DIFFICULTIES } from '../config/tuning';
 import type { GameState } from '../core/state';
 import type { Simulation } from '../core/simulation';
 import { Training } from '../core/training';
+import { signInOpen } from '../data/account';
 import { showCredits } from './credits';
 import { listenToMenuKeys } from './menuKeys';
 import { typingReport } from '../score/typingReport';
@@ -288,7 +289,7 @@ export class Screens {
     const { screen } = this.root.dataset;
     if (all) {
       link('Leaderboards', () => showLeaderboard(this.openPage('Leaderboards'), online.sync, settings.difficulty, () => this.openPlayer(), this.still, () => this.options.sound((s) => s.board())));
-      link(screen === 'results' && !online.sync.account ? 'Join the leaderboard' : 'Your player', () => this.openPlayer());
+      link(screen === 'results' && !online.sync.account && signInOpen() ? 'Join the leaderboard' : 'Your player', () => this.openPlayer());
     }
     link('Settings', () => this.showSettings());
     if (screen === 'title') link('Credits', () => showCredits(this.openPage('Credits').body));

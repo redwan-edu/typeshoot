@@ -1,9 +1,10 @@
 /** What you see of the server: a small sign in the menu and the leaderboards. */
 import { DIFFICULTIES, type Difficulty } from '../config/tuning';
+import { signInOpen } from '../data/account';
 import { PLACES, type Entry, type Period } from '../data/protocol';
 import type { Sync } from '../data/sync';
 import { board } from './flaps';
-import { TROUBLE, add, button, type Page } from './parts';
+import { SOON, TROUBLE, add, button, type Page } from './parts';
 
 const NAMES = { synced: 'Synced', waiting: 'Waiting', offline: 'Offline' } as const;
 
@@ -61,12 +62,13 @@ export function showLeaderboard({ body, isOpen }: Page, sync: Sync, difficulty: 
       return void button(place, 'Try again', load);
     }
     if (entries.length === 0) {
-      add(place, 'p', `Nobody has a score on ${capital(difficulty)} ${period === 'week' ? 'this week' : 'yet'}. Be the first.`);
+      add(place, 'p', `Nobody has a score on ${capital(difficulty)} ${period === 'week' ? 'this week' : 'yet'}.${signInOpen() ? ' Be the first.' : ''}`);
     } else {
       drawTable(place, entries, still);
       if (!still) turns();
     }
-    if (!sync.nickname) {
+    if (!sync.account && !signInOpen()) add(place, 'p', SOON);
+    else if (!sync.nickname) {
       const hint = add(place, 'p', sync.account ? 'Only players with a nickname are listed. ' : 'Sign in to join the leaderboards. ');
       button(hint, sync.account ? 'Choose yours' : 'Sign in', openPlayer);
     }

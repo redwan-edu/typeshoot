@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { KEYS } from '../src/data/account';
+import { describe, expect, it, vi } from 'vitest';
+import { KEYS, signInOpen } from '../src/data/account';
 
 const files = (folder: string) => readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((name) => /\.(ts|js|mjs|css|html|json|jsonc|sql)$/.test(name)).map((name) => `${folder}/${name}`);
 
@@ -19,6 +19,16 @@ describe('what gets published', () => {
     for (const name of [...files('server'), 'wrangler.jsonc', 'vite.config.ts', 'package.json']) expect(readFileSync(name, 'utf8'), name).not.toMatch(/sk_(live|test)_\w|postgres(ql)?:\/\/[^\s'"]*:[^\s'"]*@/);
     // Git must never see the file that holds the real one.
     expect(execFileSync('git', ['check-ignore', '.env', '.dev.vars'], { encoding: 'utf8' }).trim().split(/\r?\n/)).toEqual(['.env', '.dev.vars']);
+  });
+
+  it('only offers to sign in where that works', () => {
+    vi.stubGlobal('location', { hostname: 'typeshoot.example' });
+    expect(signInOpen()).toBe(KEYS.online !== '');
+    vi.unstubAllGlobals();
+  });
+
+  it.skipIf(!KEYS.online)('is never without the secret key once people can sign in', () => {
+    expect(readFileSync('wrangler.jsonc', 'utf8')).toMatch(/^ *"secrets": \{ "required": \["CLERK_SECRET_KEY"\] \}/m);
   });
 
   // Without this the browser blocks the form for signing in, though everything works while developing.

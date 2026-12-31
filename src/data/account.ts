@@ -16,6 +16,11 @@ export const KEYS: Readonly<Record<'online' | 'here', string>> = {
   here: import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ?? '',
 };
 
+const keyHere = () => KEYS[['localhost', '127.0.0.1'].includes(location.hostname) ? 'here' : 'online'];
+
+/** Without a key nobody can sign in here yet. Runs wait in the browser until then. */
+export const signInOpen = (): boolean => keyHere() !== '';
+
 /** What can go wrong with an account. */
 export type Trouble = 'offline' | 'busy' | 'out';
 
@@ -39,7 +44,7 @@ const LOOKS = {
 const stay = (to: string) => history.replaceState(null, '', to);
 
 async function loadClerk(): Promise<BrowserClerk> {
-  const publishableKey = KEYS[['localhost', '127.0.0.1'].includes(location.hostname) ? 'here' : 'online'];
+  const publishableKey = keyHere();
   await Promise.all([loadClerkJSScript({ publishableKey }), loadClerkUIScript({ publishableKey })]);
   const { Clerk, __internal_ClerkUICtor: ClerkUI } = window as unknown as { Clerk: BrowserClerk; __internal_ClerkUICtor: ClerkUIConstructor };
   await Clerk.load({
