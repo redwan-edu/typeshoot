@@ -1,7 +1,7 @@
 // TypeShooter on Cloudflare: the files of the game, and its server under /api.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "typeshoot",
+  "name": "typeshooter",
   "main": "server/worker.ts",
   "compatibility_date": "2026-12-17",
   "workers_dev": true,

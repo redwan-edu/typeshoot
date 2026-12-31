@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p server",
     "test": "vitest run",
     "migrate": "wrangler d1 migrations apply typeshoot --local",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:moved": "wrangler deploy --config wrangler.moved.jsonc"
   },
   "dependencies": {
     "@clerk/backend": "^3.41.0",

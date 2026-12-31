@@ -1,5 +1,5 @@
 /** Where everybody plays, also when you tried it out somewhere else. */
-export const ADDRESS = 'https://typeshoot.doddlesoft.workers.dev';
+export const ADDRESS = 'https://typeshooter.doddlesoft.workers.dev';
 
 type Run = { readonly score: { readonly points: number }; readonly typing: { readonly speed: number } };
 

@@ -1,0 +1,9 @@
+// The old address of the game. It only sends people on, see server/moved.ts.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "typeshoot",
+  "main": "server/moved.ts",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false
+}

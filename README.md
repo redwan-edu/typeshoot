@@ -1,4 +1,4 @@
-<a href="https://typeshoot.doddlesoft.workers.dev"><img src="media/header.webp" width="100%" alt="TypeShooter. Type fast. Or die. A horde of zombies stands in the red emergency light of an abandoned subway station."></a>
+<a href="https://typeshooter.doddlesoft.workers.dev"><img src="media/header.webp" width="100%" alt="TypeShooter. Type fast. Or die. A horde of zombies stands in the red emergency light of an abandoned subway station."></a>
 
 <p align="center">
   <b>Master your typing skill while you play a zombie FPS.</b><br>
@@ -9,7 +9,7 @@
   <kbd>Free to play</kbd> <kbd>First-person shooter</kbd> <kbd>Typing skill</kbd> <kbd>Zombies</kbd> <kbd>Horror</kbd> <kbd>Survival</kbd> <kbd>Single-player</kbd> <kbd>Browser game</kbd>
 </p>
 
-<a href="https://typeshoot.doddlesoft.workers.dev"><img src="media/play.webp" width="100%" alt="Play TypeShooter now, free. Runs in your browser. Nothing to install, no account needed."></a>
+<a href="https://typeshooter.doddlesoft.workers.dev"><img src="media/play.webp" width="100%" alt="Play TypeShooter now, free. Runs in your browser. Nothing to install, no account needed."></a>
 
 <p align="center">
   <a href="#trailer">Trailer</a> &nbsp;·&nbsp;
@@ -177,7 +177,7 @@ TypeShooter shows blood, wounds, torn-off limbs and flashing lights. Before your
 
 ## Privacy
 
-Without an account, your scores and settings never leave your browser. There is no advertising. What is stored once you sign in, and how to delete it, is on the [privacy page](https://typeshoot.doddlesoft.workers.dev/privacy.html).
+Without an account, your scores and settings never leave your browser. There is no advertising. What is stored once you sign in, and how to delete it, is on the [privacy page](https://typeshooter.doddlesoft.workers.dev/privacy.html).
 
 ## For developers
 
@@ -243,4 +243,4 @@ Music played with instruments from VSCO 2 CE and VCSL by Versilian Studios (publ
 
 The code has no open-source licence, so please ask before you reuse it. Other people's work keeps the licence named in [CREDITS.md](CREDITS.md).
 
-<a href="https://typeshoot.doddlesoft.workers.dev"><img src="media/play.webp" width="100%" alt="Play TypeShooter now, free."></a>
+<a href="https://typeshooter.doddlesoft.workers.dev"><img src="media/play.webp" width="100%" alt="Play TypeShooter now, free."></a>

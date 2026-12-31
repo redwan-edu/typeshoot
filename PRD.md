@@ -1,6 +1,6 @@
 # TypeShooter: Product Requirements Document
 
-**Status:** Draft 15. Phases 1 to 9 approved, phase 10 is built. **The game is online** at https://typeshoot.doddlesoft.workers.dev, hosted at Cloudflare. **Since version 1.2 the scores are kept at Cloudflare too, and the accounts at Clerk** (phase 9). Signing in opens there as soon as Clerk's live keys are in. Until then the game says so, and runs wait in the browser. **New in this draft: The Conductor comes all the way to you, and a long word stops his lamp** (4.2, 5.4, 6.6). New, after the first testers: **an introduction you play** (10.2), **spaces count** in the Conductor's sentences (4.2), **a stricter speed** (7.6), **a way back to the main menu** (1.3), **sound that doesn't drop out** (10.3), and **the check against bots only where somebody signs in** (9.6)
+**Status:** Draft 15. Phases 1 to 9 approved, phase 10 is built. **The game is online** at https://typeshooter.doddlesoft.workers.dev, hosted at Cloudflare. **Since version 1.2 the scores are kept at Cloudflare too, and the accounts at Clerk** (phase 9). Signing in opens there as soon as Clerk's live keys are in. Until then the game says so, and runs wait in the browser. **New in this draft: The Conductor comes all the way to you, and a long word stops his lamp** (4.2, 5.4, 6.6). New, after the first testers: **an introduction you play** (10.2), **spaces count** in the Conductor's sentences (4.2), **a stricter speed** (7.6), **a way back to the main menu** (1.3), **sound that doesn't drop out** (10.3), and **the check against bots only where somebody signs in** (9.6)
 **Platform:** Desktop web browser, physical keyboard required
 **Mode:** Single player
 
@@ -1102,7 +1102,7 @@ The start page only waits for what it shows. The guns, the other zombies, the ma
 - [x] A 30-minute session: two full runs and most of a third, about 500 kills, no errors. It stayed between 74 and 124 frames per second, memory stayed at 19 to 26 MB, and nothing keeps piling up. The only stutters (21 frames slower than a tenth of a second) came in the first 6 minutes, while other tests ran on the same computer
 - [x] Slow, average and fast typists on every difficulty: see the table
 - [ ] A full run in Firefox
-- [x] Publishing to a web address: https://typeshoot.doddlesoft.workers.dev
+- [x] Publishing to a web address: https://typeshooter.doddlesoft.workers.dev. The old one, typeshoot.doddlesoft.workers.dev, sends people there
 
 The middle result of eleven simulated runs each, with the sniper rifle, measured again since The Conductor walks up to you:
 
