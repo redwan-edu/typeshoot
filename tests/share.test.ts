@@ -1,17 +1,47 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Simulation } from '../src/core/simulation';
-import { ADDRESS, send, shareText } from '../src/score/share';
+import { ADDRESS, POSTS, canSend, copyPicture, send, sendPicture, shareText } from '../src/score/share';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('what you share', () => {
-  const run = (points: number, speed: number, fatalWord: string | null) => shareText({ score: { points }, typing: { speed }, fatalWord });
-  it('has your points, your speed, the word that killed you and the address', () => {
-    expect(run(4170, 27.4, 'kindred')).toBe(`4,170 points at 27 words per minute in TypeShooter.\nKilled by “kindred”.\nCan you type faster? ${ADDRESS}`);
+  const run = (points: number, speed: number) => shareText({ score: { points }, typing: { speed } });
+  it('has your points, your speed, the name of the game and its address', () => {
+    expect(run(4170, 27.4)).toBe(`I scored 4,170 points at 27 words per minute in TypeShooter. Can you type faster?\n${ADDRESS}`);
   });
   it('leaves out what there is nothing to say about', () => {
-    expect(run(0, 0, null)).toBe(`0 points in TypeShooter.\nCan you type faster? ${ADDRESS}`);
+    expect(run(0, 0)).toBe(`I scored 0 points in TypeShooter. Can you type faster?\n${ADDRESS}`);
+  });
+  it.each(Object.entries(POSTS))('arrives complete at %s', (_, post) => {
+    const address = new URL(post(run(4170, 27.4)));
+    expect(address.protocol).toBe('https:');
+    expect(address.searchParams.get('text')).toBe(run(4170, 27.4));
+  });
+  it('is a picture together with the text, where the browser can send both', async () => {
+    const picture = new File(['x'], 'typeshooter-4170.png', { type: 'image/png' });
+    const share = vi.fn(async (_: ShareData) => {});
+    vi.stubGlobal('navigator', { canShare: ({ files }: ShareData) => files?.[0]?.type === 'image/png', share });
+    expect(canSend(picture)).toBe(true);
+    expect(await sendPicture(picture, 'a')).toBe(true);
+    expect(share.mock.calls).toEqual([[{ files: [picture], text: 'a' }]]);
+    // Closing the window is fine. Anything else is not.
+    share.mockRejectedValueOnce(Object.assign(new Error(), { name: 'AbortError' }));
+    expect(await sendPicture(picture, 'a')).toBe(true);
+    share.mockRejectedValueOnce(Object.assign(new Error(), { name: 'NotAllowedError' }));
+    expect(await sendPicture(picture, 'a')).toBe(false);
+    vi.stubGlobal('navigator', {});
+    expect(canSend(picture)).toBe(false);
+  });
+  it('goes to the clipboard as a picture, not as text', async () => {
+    const write = vi.fn(async (_: unknown[]) => {});
+    vi.stubGlobal('ClipboardItem', class { constructor(readonly parts: Record<string, Blob>) {} });
+    vi.stubGlobal('navigator', { clipboard: { write } });
+    const picture = new Blob(['x'], { type: 'image/png' });
+    expect(await copyPicture(picture)).toBe(true);
+    expect(write.mock.calls).toEqual([[[{ parts: { 'image/png': picture } }]]]);
+    write.mockRejectedValueOnce(new Error('no'));
+    expect(await copyPicture(picture)).toBe(false);
   });
   it('blames a word that was there when you died', () => {
     let seed = 5;

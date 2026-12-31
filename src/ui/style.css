@@ -492,6 +492,34 @@ body:has(#screen[data-screen="paused"]:not([hidden])) :is(#lesson, #sign, #weapo
 #screen section .row { gap: 6px 20px; margin-top: 2px; }
 #screen section .row a { padding: 2px 0; background: none; box-shadow: none; clip-path: none; color: var(--bone); font: 500 15px/1.4 var(--plain); letter-spacing: 0; text-transform: none; text-decoration: underline; text-decoration-color: rgb(224 135 46 / 0.8); text-underline-offset: 3px; }
 
+/* Your score board as a picture. It is always as wide as this, however small the window is. */
+#screen .share { width: min(1060px, 92vw); }
+#screen .share figure { display: grid; margin: 0; }
+#screen .share img { display: block; max-width: 100%; max-height: max(180px, min(66vh, 100vh - 330px)); box-shadow: 0 6px 34px #000; }
+#screen .share .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+#screen .share .row button { padding: 10px 20px 9px; font-size: 19px; }
+#screen .developing { position: fixed; top: 0; left: 0; visibility: hidden; }
+#screen .poster { display: grid; grid-template-columns: 330px minmax(0, 1fr); align-items: stretch; gap: 20px 26px; box-sizing: border-box; width: 1400px; padding: 0 34px 34px; background: linear-gradient(transparent 90px, rgb(11 9 7 / 0.7) 190px, #0b0907 300px), linear-gradient(90deg, rgb(11 9 7 / 0.88) 440px, transparent 600px), url('/assets/ui/horde.webp') 0 -84px no-repeat, #0b0907; text-align: left; }
+#screen .poster header { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 6px 20px; padding: 40px 0 16px; }
+#screen .poster header h1 { font-size: 82px; line-height: 0.84; }
+#screen .poster header em { font-style: normal; color: var(--blood); }
+#screen .poster header .tape { grid-row: 2; width: 459px; margin: 6px 0 0; }
+#screen .poster header :is(strong, span) { grid-column: 2; text-align: right; text-shadow: 0 0 12px #000, 0 0 4px #000; }
+#screen .poster header strong { grid-row: 1; font: 800 42px/1 var(--stencil); letter-spacing: 0.04em; text-transform: uppercase; }
+#screen .poster header span { grid-row: 2; font: 700 31px/1 var(--plain); color: var(--rust); }
+/* Both halves end at the same height, whichever has more to tell. */
+#screen .poster .summary { grid-template: auto auto auto 1fr / minmax(0, 1fr); }
+#screen .poster .report { display: flex; flex-direction: column; }
+#screen .poster .report .parts { flex: 1; }
+#screen .poster .report .nothing { align-self: start; }
+#screen .poster .summary h1 { font-size: 62px; }
+#screen .poster .best { font-size: 23px; }
+#screen .poster .summary dl { align-content: space-evenly; gap: 0 18px; width: 100%; margin-top: 10px; padding: 14px 20px; font-size: 21px; }
+#screen .poster .summary :is(dt, dd) { padding: 11px 0; }
+#screen .poster .summary dt { white-space: nowrap; }
+#screen .poster .figures dd:not(.note) { font-size: 38px; }
+#screen .poster .plot { height: 150px; }
+
 /* Signing in: one sign in the middle, with one button that stands out. */
 #screen .entrance { gap: 13px; width: min(440px, 90vw); padding: 20px 24px 22px; }
 #screen .entrance h2 { font-size: 28px; color: var(--bone); }

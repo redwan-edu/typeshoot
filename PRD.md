@@ -723,7 +723,7 @@ On the left your score, personal best, levels cleared, kills, longest combo and 
 - **Accuracy:** correct letters ÷ all letters pressed
 - **To the millisecond:** every key counts from the moment it goes down, not from the next picture. A slow computer doesn't make you look slower, and slow motion doesn't make you look faster
 - **Fair:** a word that an explosion takes from you is not a missed word
-- **Share score:** copies your points, your speed and the word that killed you, with the address of the game, ready to paste **[Added]**
+- **Share score [Changed]:** makes a PNG of the whole score board, with the name of the game and its address on it. **Share** hands the picture and a text with the link to your apps, where the browser can do that. **WhatsApp** and **X** open a post with the text and the link in it, and the picture waits on the clipboard. You can also copy the picture, copy the text, or save the picture
 
 ### 7.7 Choices made while building [Added]
 

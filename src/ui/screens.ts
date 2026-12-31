@@ -7,9 +7,9 @@ import type { Simulation } from '../core/simulation';
 import { Training } from '../core/training';
 import { showCredits } from './credits';
 import { listenToMenuKeys } from './menuKeys';
-import { send, shareText } from '../score/share';
 import { typingReport } from '../score/typingReport';
 import { showReport } from './report';
+import { showShare } from './sharePage';
 import { showLeaderboard } from './onlineScreens';
 import { button, leave, type Page } from './parts';
 import { showPlayer, type Online } from './playerScreen';
@@ -132,13 +132,12 @@ export class Screens {
       this.menu('Resume', false);
       this.keys(true);
     } else if (state === 'results') {
-      const summary = this.add('div');
+      const [summary, report] = [this.add('div'), this.add('div')];
       summary.className = 'summary';
+      report.className = 'report';
       this.add('h1', 'Game over', summary);
       this.results(sim, best, again, summary);
-      this.add('kbd', 'Enter', this.menu('Play again', true, summary, shareText(sim)));
-      const report = this.add('div');
-      report.className = 'report';
+      this.add('kbd', 'Enter', this.menu('Play again', true, summary, () => void showShare(this.openPage('Share your score'), sim, summary, report)));
       showReport(typingReport(sim.typing), report);
     }
   }
@@ -215,30 +214,17 @@ export class Screens {
   }
 
   /** A list whose most important button is chosen from the start. On the title, how to play comes before it. One of them is always chosen: with the arrow keys, the wheel or the mouse. */
-  private menu(first: string, all: boolean, root = this.root, share = ''): HTMLElement {
+  private menu(first: string, all: boolean, root = this.root, share?: () => void): HTMLElement {
     const list = this.add('div', '', root);
     list.className = 'menu';
     if (this.root.dataset.screen === 'title') this.link('How to play', () => this.options.onTeach(), list);
     const button = this.button(first);
     list.append(button);
-    if (share) this.shareButton(share, list);
+    if (share) this.link('Share score', share, list);
     this.links(all, list);
     for (const one of list.querySelectorAll('button')) one.addEventListener('pointerenter', () => one.focus());
     button.focus();
     return button;
-  }
-
-  /** Puts your result on the clipboard, for whoever should beat it. */
-  private shareButton(text: string, list: HTMLElement): void {
-    const button = this.add('button', 'Share score', list);
-    button.className = 'quiet';
-    let back = 0;
-    button.addEventListener('click', async () => {
-      const how = await send(text);
-      button.textContent = how === 'failed' ? 'Could not copy' : 'Copied, now paste it';
-      clearTimeout(back);
-      back = window.setTimeout(() => (button.textContent = 'Share score'), 2500);
-    });
   }
 
   /** The wheel was turned: chooses the next line of the menu, or the one before. */
