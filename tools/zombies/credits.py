@@ -25,5 +25,5 @@ wrong = [d["title"] for d in found if not d["license"].startswith("CC-BY-4.0")]
 if wrong:
     raise SystemExit(f"Not CC BY 4.0: {wrong}")
 lines = sorted(f'"{d["title"]}" by {d["author"].rsplit(" (", 1)[0]}, {d["source"]}' for d in found)
-OUT.write_text("Zombie models used in TypeShoot, all changed for the game.\nLicence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/\n\n" + "\n".join(lines) + "\n" + MOVEMENT, encoding="utf-8")
+OUT.write_text("Zombie models used in TypeShooter, all changed for the game.\nLicence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/\n\n" + "\n".join(lines) + "\n" + MOVEMENT, encoding="utf-8")
 print(f"{len(lines)} models credited")

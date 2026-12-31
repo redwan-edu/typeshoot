@@ -1,4 +1,4 @@
-# TypeShoot: Product Requirements Document
+# TypeShooter: Product Requirements Document
 
 **Status:** Draft 14. Phases 1 to 9 approved, phase 10 is built. **The game is online** at https://typeshoot.doddlesoft.workers.dev, hosted at Cloudflare. **The next version keeps the scores at Cloudflare too, and the accounts at Clerk** (phase 9). Until it is published, both are still at Neon. New, after the first testers: **an introduction you play** (10.2), **spaces count** in the Conductor's sentences (4.2), **a stricter speed** (7.6), **a way back to the main menu** (1.3), **sound that doesn't drop out** (10.3), and **the check against bots only where somebody signs in** (9.6)
 **Platform:** Desktop web browser, physical keyboard required
@@ -1134,7 +1134,7 @@ If you leave these alone, I'll build the default.
 | 4 | Do typos cost health? | No, they reset the combo | Yes, much harsher | Phase 6 |
 | 5 | Is there an ending? | No, survive as long as you can | Final fight and escape | Phase 7 |
 | 6 | Do players need accounts? | **Decided:** not to play. To join the leaderboards, with Google or email | | Phase 9 |
-| 7 | Final name? | TypeShoot | Your choice | Before it is published |
+| 7 | Final name? | TypeShooter | Your choice | Before it is published |
 
 ## C2. Main risks
 

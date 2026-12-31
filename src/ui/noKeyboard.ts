@@ -10,7 +10,7 @@ export function askForKeyboard(): Promise<void> {
   const root = document.getElementById('screen')!;
   root.dataset.screen = 'handheld';
   root.innerHTML = `
-    <h1>Type<em>Shoot</em></h1>
+    <h1>Type<em>Shooter</em></h1>
     <div class="tape"></div>
     <picture><source srcset="/preview.jpg" media="(prefers-reduced-motion: reduce)"><img src="/assets/ui/typing.webp" width="480" height="270" alt="A zombie with the word station on its forehead. Every letter typed is a shot."></picture>
     <p>You shoot by typing, so you need a real keyboard.</p>
@@ -19,7 +19,7 @@ export function askForKeyboard(): Promise<void> {
     <small>${ADDRESS.replace('https://', '')}</small>`;
   const [sendIt, goOn] = root.querySelectorAll('button');
   sendIt!.addEventListener('click', async () => {
-    const how = await send(`TypeShoot, to play on a computer: ${ADDRESS}`, true);
+    const how = await send(`TypeShooter, to play on a computer: ${ADDRESS}`, true);
     if (how !== 'sent') sendIt!.textContent = how === 'copied' ? 'Address copied' : 'Open this address there:';
   });
   return new Promise((resolve) => goOn!.addEventListener('click', () => resolve()));

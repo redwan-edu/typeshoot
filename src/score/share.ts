@@ -9,7 +9,7 @@ type Run = Pick<Simulation, 'fatalWord'> & { readonly score: { readonly points: 
 export function shareText({ score, typing, fatalWord }: Run): string {
   const speed = Math.round(typing.speed);
   return [
-    `${score.points.toLocaleString('en-US')} points${speed > 0 ? ` at ${speed} words per minute` : ''} in TypeShoot.`,
+    `${score.points.toLocaleString('en-US')} points${speed > 0 ? ` at ${speed} words per minute` : ''} in TypeShooter.`,
     ...(fatalWord ? [`Killed by \u201c${fatalWord}\u201d.`] : []),
     `Can you type faster? ${ADDRESS}`,
   ].join('\n');
