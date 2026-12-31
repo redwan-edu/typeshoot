@@ -3,7 +3,7 @@ import { QUALITY, QUALITY_LEVELS, QualityPilot, type Quality } from '../config/q
 import { SoundPlayer } from '../audio/sounds';
 import type { ThemeName } from '../audio/score';
 import { Chorus } from '../audio/voices';
-import { BREACH, CAMERA, DEATH, EXPRESS, MASTERS, PLAYER, SLOW, STRIKES, ZOMBIES, floorAt, type MasterKind, type PowerKind, type ZombieKind } from '../config/tuning';
+import { ATTACKS, BREACH, CAMERA, DEATH, EXPRESS, MASTERS, PLAYER, SLOW, STRIKES, ZOMBIES, floorAt, type MasterKind, type PowerKind, type ZombieKind } from '../config/tuning';
 import type { Gore, Settings } from '../config/settings';
 import { restsAt, type GameEvent, type Simulation, type Target, type Zombie } from '../core/simulation';
 import { Arcs } from '../effects/arcs';
@@ -33,7 +33,8 @@ import { ZombieModel } from '../zombies/zombieModel';
 import { BURN, ZombieView, type Mark, type ZombieModels } from '../zombies/zombieView';
 import { Assets } from './assets';
 import { gentleLoader, nextFrame } from './gentleTextures';
-import { AttackView } from './attackView';
+import { AttackView, type Against } from './attackView';
+import { BURSTS_AT, WALL_AT } from './shieldWall';
 import type { Barricade } from './barricade';
 import { ExpressView } from './expressView';
 import { Film } from './film';
@@ -157,7 +158,7 @@ export class View {
   /** The word of the shield. */
   private readonly shieldLabel = document.createElement('div');
   /** Who throws now: a Spitter, or The Hive. */
-  private acidic = false;
+  private against: Against = 'acid';
   private readonly impacts: Impacts;
   private readonly lumps: Lumps;
   private readonly arcs = new Arcs();
@@ -589,7 +590,7 @@ export class View {
       this.weapon.misfire();
       this.sound.play((s) => s.misfire());
     } else if (event.type === 'warning') {
-      if (event.kind === 'spit') this.acidic = true;
+      this.against = event.kind === 'swing' ? 'lamp' : 'acid';
       const x = this.zombies.get(event.zombieId)?.forehead.x ?? 0;
       this.sound.play((s) => s.warning(event.kind, this.panOf(x), event.slower));
     } else if (event.type === 'pushback') {
@@ -597,12 +598,17 @@ export class View {
     } else if (event.type === 'charged') {
       this.sound.play((s) => s.charge(event.letter / Math.max(1, event.length - 1)));
     } else if (event.type === 'shielded') {
-      this.attacks.raise(event.areas, this.acidic, this.camera.position.x);
+      this.attacks.raise(event.areas, this.against, this.camera.position.x);
       this.words.burnUp(this.shieldLabel);
       this.sound.play((s) => s.shieldUp());
     } else if (event.type === 'unshielded') {
       this.attacks.lower();
       this.sound.play((s) => s.shieldDown());
+    } else if (event.type === 'landed' && event.stopped && event.kind === 'swing') {
+      const x = this.lampStrikes(event.x);
+      this.attacks.stop(x);
+      this.shake.hit(0.5);
+      this.sound.play((s) => s.clang(this.panOf(x)));
     } else if (event.type === 'landed' && event.stopped) {
       this.attacks.stop(event.x);
       this.shake.hit(0.16);
@@ -612,7 +618,7 @@ export class View {
       this.sound.play((s) => s.land(event.kind, this.panOf(event.x)));
       if (event.kind !== 'spit') this.shake.hit(0.7);
     } else if (event.type === 'gathers') {
-      this.acidic = false;
+      this.against = 'poison';
       const heads = event.globs.map(({ head }) => this.zombies.get(event.zombieId)?.puppet.foreheads[head]?.x ?? 0);
       this.sound.play((s) => heads.forEach((x, i) => s.retch(i * 0.06, this.panOf(x), event.slower)));
     } else if (event.type === 'splashed' && event.stopped) {
@@ -633,6 +639,8 @@ export class View {
       for (const kind of ['swing', 'lunge'] as const) this.attacks.land(kind, event.x);
       this.impacts.thump(spot.set(event.x, 0.4, 0), 1.3);
       this.sound.play((s) => s.breach(this.panOf(event.x)));
+    } else if (event.type === 'smites') {
+      this.sound.play((s) => s.lifts(this.panOf(this.zombies.get(event.zombieId)?.forehead.x ?? 0)));
     } else if (event.type === 'raised') {
       this.sound.play((s) => s.snarl(this.panOf(this.zombies.get(event.zombieId)?.forehead.x ?? 0)));
     } else if (event.type === 'swipe') {
@@ -669,11 +677,17 @@ export class View {
       const start = { x: position.x, y: position.y, z: position.z, pitch: rotation.x, yaw: rotation.y, roll: rotation.z };
       // You fall towards the middle, where there is room.
       this.dying = new Dying(event.cause, start, position.x > 0 ? -1 : 1, restsAt(position.x), this.calm ? CAMERA.calm : 1);
-      if (this.visor) {
-        this.visor.state.cracked = 1.7;
-      }
-      if (event.cause !== 'breach') this.sound.play((s) => s.mob());
+      // The lamp has yet to come down on you.
+      if (this.visor && event.cause !== 'blow') this.visor.state.cracked = 1.7;
+      // A master kills you alone.
+      if (event.cause !== 'breach' && event.cause !== 'blow') this.sound.play((s) => s.mob());
     }
+  }
+
+  /** Where the lamp strikes your shield: right in front of you, as far as the wall goes. `x` is the middle of it. */
+  private lampStrikes(x: number): number {
+    const room = ATTACKS.swing.width / 2 - 0.5;
+    return THREE.MathUtils.clamp(this.camera.position.x, x - room, x + room);
   }
 
   /** A letter hits a zombie, or the canister if `view` is null. */
@@ -773,7 +787,8 @@ export class View {
     // Through the scope the view is already on the zombie.
     this.motion.update({ target: aim.scoped ? null : towards, strikes: sim.strikes, velocity: sim.dead ? 0 : sim.player.velocity, calm: this.calm }, worldDt);
     if (this.dying) {
-      this.dying.face = this.dying.cause === 'breach' ? this.drown(sim) : this.closestFace();
+      const { cause } = this.dying;
+      this.dying.face = cause === 'breach' ? this.drown(sim) : cause === 'blow' ? (this.zombies.get(sim.death!.zombieId)?.forehead ?? null) : this.closestFace();
       for (const moment of this.dying.update(worldDt)) this.dyingMoment(moment, sim);
       const { x, y, z, pitch, yaw, roll } = this.dying.eyes;
       this.camera.position.set(x, y - stomp * 0.01, z);
@@ -876,7 +891,8 @@ export class View {
   private updateFilm(sim: Simulation, dt: number, since: number): void {
     const { film } = this;
     this.stale = false;
-    film.soft = this.blurred ? Math.min(1, film.soft + since * 3.2) : Math.max(0, film.soft - since * 4.5);
+    // Someone who faints sees everything blurred.
+    film.soft = this.blurred ? Math.min(1, film.soft + since * 3.2) : Math.max(this.dying?.dazed ?? 0, film.soft - since * 4.5);
     const held = !sim.dead && this.weapon.body.visible;
     film.render(this.renderer, {
       camera: this.camera, dt,
@@ -913,6 +929,10 @@ export class View {
       for (const part of [this.torch, this.torch.target]) this.fallen.attach(part);
       this.lost = [this.torch, this.torch.target].map((part) => ({ part, at: part.position.clone().applyMatrix4(toGun) }));
       this.sound.play((s) => s.clatter(seconds));
+    } else if (moment === 'blow') {
+      if (this.visor) Object.assign(this.visor.state, { cracked: 1.7, hurt: 1 });
+      this.sound.play((s) => s.blow());
+      this.splash();
     } else if (moment === 'floor') {
       this.sound.play((s) => (s.thud(1, 0), s.step('metal', 1, 0)));
       if (this.visor) this.visor.state.hurt = 1;
@@ -946,7 +966,7 @@ export class View {
     const towards = (now: number, goal: number, pace: number) => now + (goal - now) * (1 - Math.exp(-dt * pace));
     state.hurt = Math.max(0, state.hurt - dt * 1.7);
     // The blood pulses faintly with the heartbeat.
-    state.blood = towards(state.blood, dying ? 0.72 + 0.28 * smooth(0.5, 3.8, dying.time) : sim.strikes === 0 ? 0 : 0.24 + (0.42 * sim.strikes) / STRIKES.max, 7);
+    state.blood = towards(state.blood, dying && dying.struck >= 0 ? 0.72 + 0.28 * smooth(0.5, 3.8, dying.struck) : sim.strikes === 0 ? 0 : 0.24 + (0.42 * sim.strikes) / STRIKES.max, 7);
     // It runs off in time for you to see them come.
     state.acid = dying?.cause === 'spit' ? towards(state.acid, dying.time < 0.5 ? 0.62 : 0.16, 1.6) : Math.max(0, state.acid - dt * 0.42);
     if (dying?.cause === 'breach') {
@@ -963,7 +983,7 @@ export class View {
     // The torch flickers before it dies.
     const life = this.torchLife * (dying && dying.time > 4.1 && this.torchLife > 0 ? 0.55 + 0.45 * Math.sign(Math.sin(this.worldTime * 17) + 0.5) : 1);
     // While the gun tumbles past your hands, its torch would blind you.
-    const falls = dying && dying.time < DEATH.floor + 0.2 && this.lost.length > 0 ? 0.1 + 0.9 * smooth(DROPS, DROPS + 0.25, dying.time) : 1;
+    const falls = dying && dying.struck < DEATH.floor + 0.2 && this.lost.length > 0 ? 0.1 + 0.9 * smooth(DROPS, DROPS + 0.25, dying.struck) : 1;
     this.torch.intensity = TORCH * life * falls * (1 - this.station.show.blackout);
     visor.render(this.renderer, dt);
   }
@@ -1256,9 +1276,13 @@ export class View {
       this.later.splice(this.later.indexOf(one), 1);
       one.happens();
     }
+    const { attack } = sim;
+    const aim = danger.set(attack?.x ?? 0, 1.7, 0.7);
+    // The lamp gets no further than your shield.
+    if (attack?.kind === 'swing' && sim.shield?.up) aim.set(this.lampStrikes(attack.x), BURSTS_AT, WALL_AT - 0.22);
     for (const z of sim.zombies) {
       const view = this.zombies.get(z.id) ?? this.welcome(z);
-      view?.update(z, sim, danger.set(sim.attack?.x ?? 0, 1.7, 0.7), dt, this.station, this.camera.position, this.cold, (at) => this.impacts.smoulder(at), this.pile);
+      view?.update(z, sim, aim, dt, this.station, this.camera.position, this.cold, (at) => this.impacts.smoulder(at), this.pile);
       if (view && view.loose.length > 0) view.moveLoose(dt, this.bodies.ballsNear(view.loose[0]!.middle), eye);
     }
     this.bleedStumps(dt);

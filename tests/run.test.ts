@@ -452,7 +452,7 @@ describe('power-ups', () => {
     pass(sim, 2);
     const at = (kind: ZombieKind) => sim.zombies.filter((z) => z.kind === kind).map((z) => z.distance);
     expect(Math.min(...at('walker'))).toBeGreaterThan(11.9);
-    expect(at('conductor')[0]).toBeCloseTo(8, 1);
+    expect(at('conductor')[0]).toBeLessThan(8);
     expect(sim.strikes).toBe(0);
   });
 });

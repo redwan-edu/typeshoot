@@ -7,29 +7,30 @@ import { Burst } from '../player/burst';
 import { DangerMarks, type Danger } from './dangerMarks';
 import { BURSTS_AT, ShieldWalls, WALL_AT, wordPlace } from './shieldWall';
 
-/** Yellow is poison: that can be stopped. From the others you have to step aside. */
+/** Yellow can be stopped with a word: poison, and the lamp. From a Brute you have to step aside. */
 const YELLOW = new THREE.Color(1.25, 0.82, 0.06);
 const COLOURS: Record<AttackKind, THREE.Color> = {
   spit: YELLOW,
   lunge: new THREE.Color(1.9, 0.22, 0.1),
-  swing: new THREE.Color(1.9, 0.75, 0.15),
+  swing: YELLOW,
 };
 /** Where acid lands: just behind the barricade, at chest height. */
 const LANDING_HEIGHT = 1.72;
 /** Middle of the word at the top of a yellow mark. */
 const WORD_HEIGHT = 2.66;
 
-/** What the acid of a Spitter and the poison of The Hive look like on the wall. */
-const ACID = new THREE.Color(0.026, 0.07, 0.003);
-const POISONOUS = new THREE.Color(0.062, 0.04, 0.002);
+/** What a wall stands against: the acid of a Spitter, the poison of The Hive, or The Conductor's lamp. */
+export type Against = 'acid' | 'poison' | 'lamp';
+/** What that looks like on the wall. Nothing stays on it of a lamp. */
+const LEAVES: Record<Against, THREE.Color | null> = { acid: new THREE.Color(0.026, 0.07, 0.003), poison: new THREE.Color(0.062, 0.04, 0.002), lamp: null };
 
 /** The visor's danger marks on the walkway, the walls that they turn into, and the acid on its way to you. */
 export class AttackView {
   readonly marks = new DangerMarks();
   /** Poison that runs down the wall drips off. `acid` tells whose it is. */
   onDrip: ((at: THREE.Vector3, speed: THREE.Vector3, amount: number) => void) | null = null;
-  private acidic = false;
-  private readonly walls = new ShieldWalls((at, speed, amount) => (this.acidic ? this.drops.emit(at, speed, amount, 0.12) : this.onDrip?.(at, speed, amount)));
+  private against: Against = 'acid';
+  private readonly walls = new ShieldWalls((at, speed, amount) => (this.against === 'acid' ? this.drops.emit(at, speed, amount, 0.12) : this.onDrip?.(at, speed, amount)));
   private readonly acid: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>;
   private readonly drops = new Burst({ count: 160, color: new THREE.Color(0.42, 0.85, 0.08), size: [0.05, 0.012], life: 0.6, gravity: 7, glowing: false, opacity: 0.9 });
   private readonly fumes = new Burst({ count: 60, color: new THREE.Color(0.28, 0.42, 0.12), size: [0.12, 0.7], life: 1.4, gravity: -0.25, glowing: false, opacity: 0.16 });
@@ -62,7 +63,7 @@ export class AttackView {
     this.stopped += ((safe ? 1 : 0) - this.stopped) * (1 - Math.exp(-dt * 12));
     if (attack) {
       const { warning, travel } = ATTACKS[attack.kind];
-      if (!safe || attack.kind !== 'spit') dangers.push({ low: attack.low, high: attack.high, colour: COLOURS[attack.kind], charge: 1 - attack.timeLeft / (warning + travel) });
+      if (!safe || attack.kind === 'lunge') dangers.push({ low: attack.low, high: attack.high, colour: COLOURS[attack.kind], charge: 1 - attack.timeLeft / (warning + travel) });
       if (attack.kind === 'spit' && attack.timeLeft < travel && mouth) this.fly(attack, mouth, 1 - attack.timeLeft / travel);
       else if (attack.kind === 'spit' && mouth) this.from.copy(mouth);
     }
@@ -94,15 +95,19 @@ export class AttackView {
   }
 
   /** The yellow marks become blue walls. */
-  raise(areas: readonly Area[], acidic: boolean, playerX: number): void {
-    this.acidic = acidic;
-    this.walls.raise(areas, acidic ? ACID : POISONOUS, playerX);
+  raise(areas: readonly Area[], against: Against, playerX: number): void {
+    this.against = against;
+    this.walls.raise(areas, LEAVES[against], playerX);
   }
 
-  /** Poison bursts on a wall. */
+  /** Poison bursts on a wall, or the lamp strikes it and throws sparks. */
   stop(x: number): void {
     this.walls.hit(x, BURSTS_AT);
-    if (!this.acidic) return;
+    if (this.against === 'lamp') {
+      this.sparks.emit(spot.set(x, BURSTS_AT, WALL_AT - 0.1), speed.set(0, 1.1, -2.4), 80, 3.4);
+      return;
+    }
+    if (this.against !== 'acid') return;
     this.drops.emit(spot.set(x, BURSTS_AT, WALL_AT - 0.06), speed.set(0, 0.9, -1.5), 60, 2.4);
     this.fumes.emit(spot, speed.set(0, 0.3, -0.5), 16, 0.5);
   }

@@ -166,17 +166,15 @@ describe('the shield', () => {
     expect(sim.shield).toBeNull();
   });
 
-  it('does not stop a leap or the lamp', () => {
-    for (const [kind, distance] of [['brute', 7], ['conductor', 8]] as const) {
-      const sim = new Simulation(seeded(4));
-      sim.spawningOff = true;
-      sim.zombies = [makeZombie({ id: 1, kind, word: 'word', distance, attackIn: 0 })];
-      sim.update(STEP);
-      expect(sim.attack).not.toBeNull();
-      expect(sim.shield).toBeNull();
-      expect(all(run(sim, 2.2), 'landed')[0]!.stopped).toBe(false);
-      expect(sim.strikes).toBe(1);
-    }
+  it('does not stop a leap', () => {
+    const sim = new Simulation(seeded(4));
+    sim.spawningOff = true;
+    sim.zombies = [makeZombie({ id: 1, kind: 'brute', word: 'word', distance: 7, attackIn: 0 })];
+    sim.update(STEP);
+    expect(sim.attack).not.toBeNull();
+    expect(sim.shield).toBeNull();
+    expect(all(run(sim, 2.2), 'landed')[0]!.stopped).toBe(false);
+    expect(sim.strikes).toBe(1);
   });
 
   it('keeps someone alive who would not get out of the way', () => {

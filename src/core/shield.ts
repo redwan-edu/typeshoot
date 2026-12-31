@@ -6,7 +6,7 @@ export interface Area {
   readonly high: number;
 }
 
-/** What stops poison: type the word on the yellow mark before it lands, and the mark becomes a wall. */
+/** What stops poison, and The Conductor's lamp: type the word on the yellow mark before it lands, and the mark becomes a wall. */
 export interface Shield {
   readonly word: Word;
   /** The wall stands. Until then there is only the word. */

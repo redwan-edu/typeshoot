@@ -92,13 +92,13 @@ Your first letter picks the target, and every right one after it is a shot. A mi
 
 <img src="media/shield.webp" width="100%" alt="Moving picture: a yellow mark warns of poison, the word body is typed, and a blue shield rises in its place.">
 
-A yellow mark means that poison is coming. Type the short word above it to raise the shield, or slide aside. You can do it in the middle of another word and carry on where you stopped.
+A yellow mark means that poison is coming, or The Conductor's lamp. Type the word above it to raise the shield, or slide aside. Against the lamp it is a long one. You can do it in the middle of another word and carry on where you stopped.
 
 ### Two masters
 
 <img src="media/masters.webp" width="100%" alt="The Conductor says a whole sentence, and you finish it. The Hive has ten heads and ten words.">
 
-**The Conductor** is three metres tall, speaks in whole sentences and switches off the lights. Finish the last one, and a train comes for it.
+**The Conductor** is three metres tall, speaks in whole sentences and switches off the lights. He walks straight up to you, and once he is there, one blow of his lamp kills you. Finish his last sentence first, and a train comes for him.
 
 <img src="media/train.webp" width="100%" alt="Moving picture: a train wrapped in blue lightning sweeps The Conductor off the platform.">
 
@@ -134,7 +134,7 @@ Eight kinds, and they come together.
 | **Bloater** | 1 | Bursts, and takes a word from everybody near it | 4 |
 | **Screamer** | 1 long | The others move 30% faster while it lives | 4 |
 | **Brute** | 3 | 2.5 metres tall. Lunges at you | 5 |
-| **The Conductor** | A sentence | Swings its lamp, blacks out the station | 3 |
+| **The Conductor** | A sentence | Swings its lamp: raise the shield with a long word, or slide. Kills you with one blow if it reaches you. Blacks out the station | 3 |
 | **The Hive** | 10 | Throws up to four lumps of poison at once | 5 |
 
 </details>
@@ -150,7 +150,7 @@ Change between them at any moment, even in the middle of a word. A full gun is f
 | Action | Input |
 |---|---|
 | Shoot | Type the word on a forehead. The Conductor speaks in sentences: type the spaces too |
-| Raise the shield | Type the short word above the yellow mark |
+| Raise the shield | Type the word above the yellow mark |
 | Slide left or right | <kbd>←</kbd> <kbd>→</kbd> |
 | Change guns | <kbd>Tab</kbd>, mouse wheel, or <kbd>Alt</kbd> + <kbd>1</kbd> to <kbd>3</kbd> |
 | Look through the scope or sights | Right mouse button, or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> |

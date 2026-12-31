@@ -3,6 +3,8 @@ import type { Rig } from './rig';
 
 const LINK = 0.062;
 const LINKS = 150;
+/** Metres per second at which the chain comes back in when he lets go of the swing. */
+const REEL = 7;
 
 /** The Conductor's signal lamp: drags over the floor on its chain, and flies out on it when he swings. */
 export class Lamp {
@@ -18,6 +20,9 @@ export class Lamp {
   private readonly tall: number;
   private fresh = true;
   private scrape = 0;
+  /** How far the chain is out. */
+  private out = 0;
+  private readonly push = new THREE.Vector3();
 
   constructor(private readonly rig: Rig, private readonly size: number) {
     this.hand = rig.find('hand_r');
@@ -38,6 +43,11 @@ export class Lamp {
     this.fresh = true;
   }
 
+  /** It hits something hard, and flies off with this speed. */
+  bounce(speed: THREE.Vector3): void {
+    this.push.copy(speed);
+  }
+
   /** `goal` is where the lamp is swung to, and `hold` how firmly: 0 lets it hang and drag. */
   update(toWorld: THREE.Matrix4, dt: number, goal: THREE.Vector3 | null, hold: number): void {
     const { rig, at, before, size } = this;
@@ -48,6 +58,11 @@ export class Lamp {
       at.copy(hand).y -= long;
       before.copy(at);
       this.fresh = false;
+      this.out = long;
+    }
+    if (this.push.lengthSq() > 0) {
+      before.copy(at).addScaledVector(this.push, -dt);
+      this.push.set(0, 0, 0);
     }
     // It keeps its speed, gravity pulls it down, and the floor slows it.
     const drag = at.y < floor + 0.02 ? Math.exp(-dt * 14) : Math.exp(-dt * 0.8);
@@ -57,8 +72,10 @@ export class Lamp {
     at.y -= 9.8 * dt * dt;
     if (goal) at.lerp(goal, hold);
     let out = line.copy(at).sub(hand).length();
-    const reach = goal ? Math.max(long, out * hold) : long;
-    if (out > reach || !goal) at.copy(hand).addScaledVector(line, reach / Math.max(out, 1e-6));
+    // Thrown out on its chain it doesn't snap back. It is pulled in.
+    const loose = goal ? 0 : Math.max(0, this.out - long - dt * REEL);
+    const reach = goal ? Math.max(long, out * hold) : long + loose;
+    if (out > reach || (!goal && loose === 0)) at.copy(hand).addScaledVector(line, reach / Math.max(out, 1e-6));
     if (at.y < floor) {
       // The chain slants when the hand is lower than the chain is long.
       at.y = floor;
@@ -66,14 +83,14 @@ export class Lamp {
       const flat = Math.sqrt(Math.max(0, long * long - drop * drop));
       line.set(at.x - hand.x, 0, at.z - hand.z);
       if (line.lengthSq() < 1e-6) line.set(0, 0, -1);
-      if (!goal) at.set(hand.x, floor, hand.z).addScaledVector(line.normalize(), flat);
+      if (!goal && loose === 0) at.set(hand.x, floor, hand.z).addScaledVector(line.normalize(), flat);
     }
     this.scrape = at.y < floor + 0.02 ? moved.length() / Math.max(dt, 1e-3) : 0;
 
     // Everything back into the zombie's own space.
     toBody.copy(toWorld).invert();
     line.copy(at).sub(hand);
-    out = line.length();
+    out = this.out = line.length();
     const end = body.copy(at).applyMatrix4(toBody);
     const along = local.copy(hand).applyMatrix4(toBody).sub(end).normalize();
     const links = rig.turn[this.links]!.setFromUnitVectors(UP, along);

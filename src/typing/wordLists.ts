@@ -178,6 +178,36 @@ export const WORDS_BY_TIER: readonly (readonly string[])[] = [
   `),
 ];
 
+/** What raises the shield against The Conductor's lamp: long words of three syllables, with nearly every first letter. */
+export const THREE_SYLLABLES: readonly string[] = words(`
+    adventure afternoon ambulance apartment appearance assistance attendance
+    barricade basketball battlefield blackberry bodyguard boomerang butterfly
+    catacombs commander companion container crocodile cucumber customer
+    dangerous december defender detective determine disaster discover
+    elephant eleventh encounter endurance envelope exercise
+    fantastic festival fisherman forbidden forgotten furniture
+    gardening gathering generous grandfather grandmother guarantee
+    handkerchief handwriting harvester hospital hurricane
+    important industry injection instrument introduce invasion
+    jamboree jellyfish journalist
+    kangaroo kerosene kidnapping kilogram
+    lavender leadership lemonade limousine location
+    magazine magician mechanic messenger microphone microscope
+    narrator newspaper nightingale november
+    objection opponent orchestra otherwise overcoat overnight
+    parachute passenger photograph porcupine professor protection
+    quarantine quarterback questioning quicksilver
+    raspberry reception recorder remember resistance restaurant
+    saxophone september signature skeleton strawberry submarine survival
+    telephone telescope thunderstorm together tomorrow transistor
+    umbrella uncommon underground understand universe
+    vacation vagabond valentine ventilate volunteer
+    waterfall waterproof whispering wilderness wonderful
+    xylophone
+    yesterday
+    zeppelin zigzagging
+`);
+
 /** What The Conductor announces. Four sections each, typed without the spaces. */
 export const SENTENCES: readonly (readonly [string, string, string, string])[] = [
   ['mind the gap between', 'the last train home', 'and the open mouth', 'of the dark tunnel'],

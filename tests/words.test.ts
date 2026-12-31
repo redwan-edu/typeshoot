@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GRADES, WORDS_BY_GRADE, effort } from '../src/typing/grades';
 import { WordBag } from '../src/typing/words';
-import { SENTENCES, WORDS_BY_TIER } from '../src/typing/wordLists';
+import { SENTENCES, THREE_SYLLABLES, WORDS_BY_TIER } from '../src/typing/wordLists';
 import { seeded } from './bot';
 
 const LENGTHS = [[3, 5], [4, 6], [6, 8], [8, 10], [10, 13], [12, 99]] as const;
@@ -42,6 +42,19 @@ describe('the word lists', () => {
       expect(Math.min(...list.map(effort))).toBeGreaterThanOrEqual(Math.max(...WORDS_BY_GRADE[i - 1]!.map(effort)));
       expect(average(list.map((word) => word.length))).toBeGreaterThan(average(WORDS_BY_GRADE[i - 1]!.map((word) => word.length)));
     });
+  });
+
+  it('has long words of three syllables for the shield against the lamp', () => {
+    // Groups of vowels, without an e at the end that nobody hears.
+    const syllables = (word: string) => word.replace(/^y/, '').replace(/([^e])e$/, '$1').match(/[aeiouy]+/g)!.length;
+    expect(new Set(THREE_SYLLABLES).size).toBe(THREE_SYLLABLES.length);
+    for (const word of THREE_SYLLABLES) {
+      expect(word).toMatch(/^[a-z]+$/);
+      expect(word.length, word).toBeGreaterThanOrEqual(8);
+      expect(word.length, word).toBeLessThanOrEqual(12);
+      expect(syllables(word), word).toBe(3);
+    }
+    expect(new Set(THREE_SYLLABLES.map((word) => word[0])).size).toBe(26);
   });
 
   it('has sentences in four sections that are letters and single spaces', () => {

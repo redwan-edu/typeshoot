@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { ATTACKS, BREACH, HIVE, ZOMBIES, type ZombieKind } from '../src/config/tuning';
+import { ATTACKS, BLOW, BREACH, HIVE, ZOMBIES, type ZombieKind } from '../src/config/tuning';
 import { REEL_TIME, type Doing } from '../src/core/simulation';
 import { ROUTES, follow, lastsFor, type Entrance } from '../src/zombies/entrances';
 import type { Puppet, PuppetInput } from '../src/zombies/puppet';
@@ -161,13 +161,32 @@ describe('everything a zombie does', () => {
   it.each(['spitter', 'brute', 'conductor'] as const)('%s attacks without a jump', (kind) => {
     const attack = ZOMBIES[kind].attack!;
     const { warning, travel } = ATTACKS[attack];
-    const from = attack === 'lunge' ? 7 : ZOMBIES[kind].stopAt;
+    const from = attack === 'lunge' ? 7 : ZOMBIES[kind].stopAt || 6;
     perform(kind, 6, (t) => {
       const time = t - 1;
       const leap = attack === 'lunge' ? Math.min(1, Math.max(0, (time - warning) / travel)) : 0;
       const doing: Doing = time >= 0 && time < warning + travel + 0.6 ? { name: 'attacking', kind: attack, time, from: { x: 0, distance: from } } : { name: 'walking' };
       return { x: 0, distance: from - leap * (from - 0.75), facing: 0, doing, aim: new THREE.Vector3(1.6, 1.7, 0.7) };
     }, 26, -0.05);
+  });
+
+  it('The Conductor lifts his lamp and brings it down on you without a jump, until it strikes', () => {
+    const reach = { fastest: 0, highest: 0, nearest: 9 };
+    const puppet = puppetOf('conductor', 4);
+    let before: THREE.Vector3 | null = null;
+    for (let t = 0; t < 2 + BLOW.lands; t += STEP) {
+      const doing: Doing = t < 2 ? { name: 'walking' } : { name: 'smiting', time: t - 2, from: { x: 0, distance: 0.85 }, to: { x: 0, distance: 0.7 } };
+      puppet.update({ x: 0, distance: 0.8, facing: 0, eye: EYE, doing }, STEP);
+      const at = puppet.lamp!.at.clone();
+      if (before && t > 0.5) reach.fastest = Math.max(reach.fastest, at.distanceTo(before) / STEP);
+      reach.highest = Math.max(reach.highest, at.y);
+      reach.nearest = Math.min(reach.nearest, at.distanceTo(EYE));
+      before = at;
+    }
+    // High over your head first, and then right on it.
+    expect(reach.highest).toBeGreaterThan(EYE.y + 0.9);
+    expect(reach.nearest).toBeLessThan(0.3);
+    expect(reach.fastest).toBeLessThan(45);
   });
 
   it.each(Object.keys(ROUTES) as Entrance[])('a walker comes in by the %s without a jump', (way) => {

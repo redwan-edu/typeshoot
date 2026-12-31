@@ -9,10 +9,10 @@ const POWER: Readonly<Record<PowerKind, string>> = { shockwave: 'It throws every
 
 /** What you are told the first time you meet something the introduction doesn't show. */
 export function firstTime(event: GameEvent): (Lesson & { readonly about: string }) | null {
-  if (event.type === 'arrived' && event.kind === 'conductor') return { about: 'conductor', text: 'Type the spaces too', keys: ['Space'], note: 'The Conductor speaks in sentences' };
+  if (event.type === 'arrived' && event.kind === 'conductor') return { about: 'conductor', text: 'Type the spaces too', keys: ['Space'], note: 'Never let The Conductor reach you' };
   if (event.type === 'arrived' && event.kind === 'hive') return { about: 'hive', text: 'Shoot every head', note: 'Each one has a word of its own' };
   if (event.type === 'warning' && event.kind === 'lunge') return { about: 'lunge', text: 'Step aside', keys: ['←', '→'], note: 'The Brute leaps at you' };
-  if (event.type === 'warning' && event.kind === 'swing') return { about: 'swing', text: 'Get to the other side', keys: ['←', '→'], note: 'The lamp sweeps this half' };
+  if (event.type === 'warning' && event.kind === 'swing') return { about: 'swing', text: 'Type the yellow word', note: 'Or get out of the yellow strip' };
   if (event.type === 'canister') return { about: 'canister', text: 'Type the word on the canister', note: POWER[event.kind] };
   return null;
 }

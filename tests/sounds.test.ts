@@ -80,7 +80,7 @@ describe('sounds', () => {
       patient.thud(level, side);
       patient.levelBegins();
       patient.levelCleared();
-      for (const once of ['swipe', 'snarl', 'claw', 'pounce', 'burst', 'chain', 'canister', 'rupture', 'split', 'tear', 'cave', 'wave', 'plunge', 'taken', 'knee', 'ash', 'rears', 'splat', 'breach', 'erupts'] as const) patient[once](side);
+      for (const once of ['swipe', 'snarl', 'claw', 'pounce', 'burst', 'chain', 'canister', 'rupture', 'split', 'tear', 'cave', 'wave', 'plunge', 'taken', 'knee', 'ash', 'rears', 'splat', 'breach', 'erupts', 'clang', 'lifts'] as const) patient[once](side);
       patient.retch(level, side);
       patient.swells(0.2 + level, side);
       for (const kind of Object.keys(ZOMBIES) as ZombieKind[]) (patient.dies(kind, side), patient.wounded(kind, 2, side), patient.voice(kind, side, level * 14), patient.master(kind));
@@ -106,6 +106,7 @@ describe('sounds', () => {
     patient.choke();
     patient.drowned();
     patient.mob();
+    patient.blow();
     for (const up of [true, false]) patient.scope(up);
     patient.misfire();
     patient.shockwave();
