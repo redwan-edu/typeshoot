@@ -1,15 +1,13 @@
-import { neon } from '@neondatabase/serverless';
-import { handle } from './api';
+import { handle, type Row } from './api';
 import { openDoor } from './door';
 
-/** The server as it runs on Cloudflare, with the database and the accounts at Neon. Cloudflare sends the files of the game itself. */
+/** The server as it runs on Cloudflare, with its database D1 next to it and the accounts at Clerk. Cloudflare sends the files of the game itself. */
 export default {
   fetch(request, env) {
-    const sql = neon(env.DATABASE_URL);
     return handle(request, {
-      db: (...queries) => sql.transaction(queries.map(([text, values]) => sql.query(text, values))),
+      db: async (...queries) => (await env.DB.batch<Row>(queries.map(([text, values]) => env.DB.prepare(text).bind(...values)))).map(({ results }) => results),
       door: openDoor(env),
-      allow: async (who, what) => (await (what === 'account' ? env.ACCOUNT_LIMIT : env.LIMIT).limit({ key: who })).success,
+      allow: async (who) => (await env.LIMIT.limit({ key: who })).success,
     });
   },
 } satisfies ExportedHandler<Env>;

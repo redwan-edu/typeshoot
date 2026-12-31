@@ -17,7 +17,7 @@ afterEach(() => {
   vi.useRealTimers();
   for (const sync of open.splice(0)) sync.hold(true);
 });
-afterAll(() => server.pg.close());
+afterAll(() => server.dispose());
 
 /** A browser with the game in it. `storage` is what was left there by an earlier visit. */
 function browser(storage = new MemoryStorage()) {
@@ -30,8 +30,8 @@ function browser(storage = new MemoryStorage()) {
     asked: [] as string[],
     /** Runs while the server is answering. */
     meanwhile: () => {},
-    /** The account in the browser's cookie. */
-    cookie: null as string | null,
+    /** Who Clerk says is signed in. */
+    user: null as string | null,
     sync: null! as Sync,
     play: async (changes: Partial<Run> = {}) => {
       const run = aRun(changes);
@@ -48,12 +48,15 @@ function browser(storage = new MemoryStorage()) {
       at.asked.push(`${options.method} ${address}`);
       if (at.line === 'cut') throw new TypeError('Failed to fetch');
       if (at.line === 'broken') return new Response('oops', { status: 502 });
-      const answer = await server.as(at.cookie)(address, options);
-      if (answer.headers.getSetCookie().some((cookie) => cookie.startsWith('user=;'))) at.cookie = null;
+      const answer = await server.fetch(address, options);
       at.meanwhile();
       if (at.line === 'lost') throw new TypeError('Failed to fetch');
       return answer;
-    }, async () => false),
+    }, async () => at.user),
+    signOut: async () => {
+      if (at.line === 'cut') throw new TypeError('Failed to fetch');
+      at.user = null;
+    },
     readSettings: () => at.settings,
     applySettings: (chosen) => (at.settings = chosen),
     mergeBests: (bests) => {
@@ -70,17 +73,17 @@ async function started(storage?: MemoryStorage, user?: string | null) {
   const at = browser(storage);
   await at.sync.start();
   if (user !== null && !at.sync.account) {
-    at.cookie = user ?? (await server.account());
+    at.user = user ?? (server.account());
     await at.sync.arrive();
     await at.settle();
     at.asked = [];
-  } else at.cookie = at.sync.account?.id ?? null;
+  } else at.user = at.sync.account?.id ?? null;
   return at;
 }
 /** The page is opened again in the same browser. */
 async function reopened(earlier: Awaited<ReturnType<typeof started>>, line: 'open' | 'cut' = 'open') {
   const at = browser(earlier.storage);
-  Object.assign(at, { cookie: earlier.cookie, line });
+  Object.assign(at, { user: earlier.user, line });
   await at.sync.start();
   return at;
 }
@@ -185,7 +188,7 @@ describe('a run', () => {
 
   it('waits when the server wants a break', async () => {
     const at = await started();
-    server.allowed.anything = false;
+    server.allowed = false;
     await at.play();
     await at.settle();
     expect([at.sync.status, await at.unsent()]).toEqual(['waiting', 1]);
@@ -213,10 +216,10 @@ describe('signing in', () => {
     const at = browser();
     await at.sync.start();
     for (let i = 0; i < 60; i++) await at.storage.add(aRun());
-    at.cookie = await server.account();
+    at.user = server.account();
     expect(await at.sync.arrive()).toBe(true);
     await vi.waitFor(async () => expect([await server.count('runs'), await at.unsent(), at.sync.status]).toEqual([60, 0, 'synced']));
-    expect(at.sync.account).toMatchObject({ id: at.cookie });
+    expect(at.sync.account).toMatchObject({ id: at.user });
     expect(at.sync.tag).toMatch(/^[0-9A-Z]{3}-[0-9A-Z]{3}$/);
   });
 
@@ -228,7 +231,7 @@ describe('signing in', () => {
     await home.play({ score: 9100 });
     await home.play({ score: 9000, difficulty: 'hard' });
     await home.settle();
-    const away = await started(undefined, home.cookie);
+    const away = await started(undefined, home.user);
     expect([away.sync.nickname, away.bests, away.settings, away.sync.tag, away.sync.status]).toEqual(['Redwan', { normal: 9100, hard: 9000 }, { fov: 88 }, home.sync.tag, 'synced']);
     // Both go on as the same player.
     await away.play({ score: 9200 });
@@ -251,7 +254,7 @@ describe('signing in', () => {
     await at.sync.setNickname('Redwan');
     // Even if the server can't be reached at that moment.
     const again = await reopened(at, 'cut');
-    expect([again.sync.account?.id, again.sync.nickname, again.sync.status]).toEqual([at.cookie, 'Redwan', 'offline']);
+    expect([again.sync.account?.id, again.sync.nickname, again.sync.status]).toEqual([at.user, 'Redwan', 'offline']);
   });
 });
 
@@ -266,9 +269,9 @@ describe('signing out', () => {
     expect(at.sync.nickname).toBe('Redwan');
     at.line = 'open';
     expect(await at.sync.leave()).toBe('done');
-    expect([await server.count('runs'), at.sync.account, at.sync.nickname, at.bests, await at.unsent(), at.cookie]).toEqual([1, null, null, {}, 0, null]);
+    expect([await server.count('runs'), at.sync.account, at.sync.nickname, at.bests, await at.unsent(), at.user]).toEqual([1, null, null, {}, 0, null]);
     // Somebody else at the same computer.
-    at.cookie = await server.account();
+    at.user = server.account();
     await at.sync.arrive();
     await at.settle();
     expect([at.sync.nickname, at.bests, await server.count('runs')]).toEqual([null, {}, 1]);
@@ -276,12 +279,12 @@ describe('signing out', () => {
 
   it('from another computer is noticed, and your runs wait for you', async () => {
     const at = await started();
-    const user = at.cookie;
-    at.cookie = null;
+    const user = at.user;
+    at.user = null;
     await at.play();
     await at.settle();
     expect([at.sync.account, await at.unsent(), await server.count('runs'), at.sync.status === 'offline']).toEqual([null, 1, 0, false]);
-    at.cookie = user;
+    at.user = user;
     await at.sync.arrive();
     await at.settle();
     expect([await at.unsent(), await server.count('runs')]).toEqual([0, 1]);
@@ -289,7 +292,7 @@ describe('signing out', () => {
 
   it('and in as somebody else in another tab never mixes the two', async () => {
     const at = await started();
-    at.cookie = await server.account();
+    at.user = server.account();
     await at.play();
     await at.settle();
     expect([at.sync.account, await server.count('runs')]).toEqual([null, 0]);
@@ -299,7 +302,7 @@ describe('signing out', () => {
 describe('settings', () => {
   it('that changed last win on both computers', async () => {
     const home = await started();
-    const away = await started(undefined, home.cookie);
+    const away = await started(undefined, home.user);
     const now = vi.spyOn(Date, 'now');
     now.mockReturnValue(1_800_000_000_000 - 9e10);
     home.settings = { fov: 61 };
@@ -327,14 +330,14 @@ describe('settings', () => {
     await at.settle();
     await new Promise((done) => setTimeout(done, 20));
     await at.settle();
-    const { rows } = await server.pg.query<{ chosen: unknown }>('select chosen from settings');
-    expect([at.settings, rows, at.sync.status]).toEqual([{ fov: 62 }, [{ chosen: { fov: 62 } }], 'synced']);
+    const rows = await server.sql('select chosen from settings');
+    expect([at.settings, rows, at.sync.status]).toEqual([{ fov: 62 }, [{ chosen: '{"fov":62}' }], 'synced']);
   });
 
   it('from before you had an account are sent too', async () => {
     const at = browser();
     await at.sync.start(true);
-    at.cookie = await server.account();
+    at.user = server.account();
     await at.sync.arrive();
     expect(await server.count('settings')).toBe(1);
   });
@@ -353,7 +356,7 @@ describe('a nickname', () => {
     at.line = 'open';
     await at.settle();
     expect([at.sync.nickname, at.sync.status]).toEqual(['Red', 'synced']);
-    expect((await server.pg.query('select nickname from players')).rows).toEqual([{ nickname: 'Red' }]);
+    expect(await server.sql('select nickname from players')).toEqual([{ nickname: 'Red' }]);
   });
 });
 
@@ -364,8 +367,9 @@ describe('deleting your account', () => {
     await at.play();
     await at.settle();
     expect(await at.sync.forget()).toBe('done');
-    expect(await Promise.all(['players', 'runs', 'settings', 'neon_auth."user"'].map(server.count))).toEqual([0, 0, 0, 0]);
-    expect([at.sync.account, at.sync.nickname, at.bests, await at.unsent(), at.sync.tag, at.cookie]).toEqual([null, null, {}, 0, '', null]);
+    expect(await Promise.all(['players', 'runs', 'bests', 'settings'].map(server.count))).toEqual([0, 0, 0, 0]);
+    expect(server.accounts.size).toBe(0);
+    expect([at.sync.account, at.sync.nickname, at.bests, await at.unsent(), at.sync.tag, at.user]).toEqual([null, null, {}, 0, '', null]);
     await at.sync.sync(true);
     expect(await server.count('players')).toBe(0);
   });
@@ -380,7 +384,7 @@ describe('deleting your account', () => {
 
   it('is not undone by another browser that was signed in', async () => {
     const home = await started();
-    const away = await started(undefined, home.cookie);
+    const away = await started(undefined, home.user);
     await home.sync.forget();
     await away.play();
     await away.settle();
@@ -396,7 +400,7 @@ describe('two tabs', () => {
     await Promise.all([first.settle(), second.settle()]);
     expect([await server.count('players'), await server.count('runs')]).toEqual([1, 2]);
     await first.sync.leave();
-    second.cookie = null;
+    second.user = null;
     await second.play();
     await second.settle();
     expect([second.sync.account, await server.count('runs'), await second.unsent()]).toEqual([null, 2, 1]);

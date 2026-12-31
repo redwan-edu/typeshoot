@@ -101,5 +101,5 @@ Both under the [SIL Open Font License 1.1](https://openfontlicense.org), from [F
 |---|---|
 | [Three.js](https://threejs.org) | MIT |
 | [Draco decoder](https://github.com/google/draco) (comes with Three.js) | Apache 2.0 |
-| [Neon serverless driver](https://github.com/neondatabase/serverless) (server only) | MIT |
+| [Clerk](https://github.com/clerk/javascript), for signing in | MIT |
 | [Obscenity](https://github.com/jo3-l/obscenity), the word filter for nicknames (server only) | MIT |

@@ -3,7 +3,7 @@ import type { Run } from './protocol';
 /** Who you are in this browser, and what the server hasn't heard yet. */
 export interface Me {
   /** The account you are signed in with. Nobody needs one to play. */
-  account: { id: string; email: string } | null;
+  account: { id: string } | null;
   nickname: string | null;
   nicknameWaiting: boolean;
   /** The last nickname was not allowed. */

@@ -1,91 +1,101 @@
-import { Failed, type Ask } from './server';
+/**
+ * Accounts are kept by Clerk. You sign in with its own form, so a password never passes through the game.
+ * Nothing of Clerk is loaded before somebody wants to sign in, or comes back with an account.
+ */
+import { loadClerkJSScript, loadClerkUIScript } from '@clerk/shared/loadClerkJsScript';
+import type { BrowserClerk } from '@clerk/shared/types';
+import type { ClerkUIConstructor } from '@clerk/shared/ui';
+import { Failed } from './server';
+
+/**
+ * Clerk's publishable keys. Everybody may know them. The first is for the published game. The second is for trying things out,
+ * with accounts of its own, and comes from .env.local.
+ */
+export const KEYS: Readonly<Record<'online' | 'here', string>> = {
+  online: '',
+  here: import.meta.env.VITE_CLERK_PUBLISHABLE_KEY ?? '',
+};
 
 /** What can go wrong with an account. */
-export type Trouble = 'offline' | 'busy' | 'human' | 'match' | 'unconfirmed' | 'email' | 'code' | 'late' | 'password' | 'current' | 'out';
-
-const MEANING: Readonly<Record<string, Trouble>> = {
-  human: 'human',
-  INVALID_EMAIL_OR_PASSWORD: 'match',
-  EMAIL_NOT_VERIFIED: 'unconfirmed',
-  INVALID_EMAIL: 'email',
-  VALIDATION_ERROR: 'email',
-  INVALID_OTP: 'code',
-  USER_NOT_FOUND: 'code',
-  OTP_EXPIRED: 'late',
-  TOO_MANY_ATTEMPTS: 'late',
-  PASSWORD_TOO_SHORT: 'password',
-  PASSWORD_TOO_LONG: 'password',
-  INVALID_PASSWORD: 'current',
-};
+export type Trouble = 'offline' | 'busy' | 'out';
 
 export function troubleOf(error: unknown): Trouble {
   if (!(error instanceof Failed)) return 'offline';
-  return MEANING[error.code] ?? (error.status === 429 ? 'busy' : error.status === 401 ? 'out' : 'offline');
+  return error.status === 429 ? 'busy' : error.status === 401 ? 'out' : 'offline';
 }
 
-/** Everything the game does with an account at Neon Auth. Passwords are only passed on, and kept nowhere. */
+/** The colours of the menu. */
+const LOOKS = {
+  variables: {
+    colorPrimary: '#e0872e', colorPrimaryForeground: '#140b03', colorDanger: '#ff9d8c', colorSuccess: '#a5dc92', colorNeutral: '#e9e2d0',
+    colorBackground: '#1b1712', colorForeground: '#e9e2d0', colorMutedForeground: '#b3ab99', colorInput: '#14110d', colorInputForeground: '#e9e2d0',
+    borderRadius: '2px', fontFamily: '"Chakra Petch", Bahnschrift, system-ui, sans-serif',
+  },
+  // The game deletes accounts itself, because the runs have to go too.
+  elements: { profileSection__danger: { display: 'none' } },
+};
+
+/** Clerk stays on the page of the game: loading it anew would take a while. */
+const stay = (to: string) => history.replaceState(null, '', to);
+
+async function loadClerk(): Promise<BrowserClerk> {
+  const publishableKey = KEYS[['localhost', '127.0.0.1'].includes(location.hostname) ? 'here' : 'online'];
+  await Promise.all([loadClerkJSScript({ publishableKey }), loadClerkUIScript({ publishableKey })]);
+  const { Clerk, __internal_ClerkUICtor: ClerkUI } = window as unknown as { Clerk: BrowserClerk; __internal_ClerkUICtor: ClerkUIConstructor };
+  await Clerk.load({
+    ui: { ClerkUI }, appearance: LOOKS, telemetry: false, routerPush: stay, routerReplace: stay,
+    signInUrl: '/', signUpUrl: '/', signInFallbackRedirectUrl: '/', signUpFallbackRedirectUrl: '/',
+  });
+  return Clerk;
+}
+
 export class Account {
-  constructor(private readonly ask: Ask) {}
+  /** Somebody has been let in, by their ID, or is gone: with Clerk's form, or in another tab. */
+  onChange: (user: string | null) => void = () => {};
+  private user: string | null = null;
+  private loading: Promise<BrowserClerk> | null = null;
 
-  /** An address that isn't confirmed yet gets a new code. */
-  signIn(email: string, password: string): Promise<'done' | Trouble> {
-    return this.send('sign-in/email', { email, password });
-  }
-  /** Sends a code. For an address that already has an account nothing arrives, so nobody can find out who plays here. */
-  create(email: string, password: string): Promise<'done' | Trouble> {
-    // Neon Auth wants a name. Yours in the game is your nickname, which you choose later.
-    return this.send('sign-up/email', { email, password, name: 'Survivor' });
-  }
-  /** The right code also signs you in. */
-  confirm(email: string, code: string): Promise<'done' | Trouble> {
-    return this.send('email-otp/verify-email', { email, otp: code });
-  }
-  sendCode(email: string): Promise<'done' | Trouble> {
-    return this.send('email-otp/send-verification-otp', { email, type: 'email-verification' });
-  }
-  forgot(email: string): Promise<'done' | Trouble> {
-    return this.send('email-otp/request-password-reset', { email });
-  }
-  /** Ends every session, and begins a new one here. Also gives a first password to somebody who only used Google. */
-  async reset(email: string, code: string, password: string): Promise<'done' | Trouble> {
-    const result = await this.send('email-otp/reset-password', { email, otp: code, password });
-    return result === 'done' ? this.signIn(email, password) : result;
-  }
-  /** Signs out everywhere else. */
-  change(currentPassword: string, newPassword: string): Promise<'done' | Trouble> {
-    return this.send('change-password', { currentPassword, newPassword, revokeOtherSessions: true });
-  }
-  leaveOthers(): Promise<'done' | Trouble> {
-    return this.send('revoke-other-sessions', {});
+  constructor(private readonly load = loadClerk) {}
+
+  /** Whether Clerk has been needed yet. */
+  get awake(): boolean {
+    return this.loading !== null;
   }
 
-  /** How you can sign in. */
-  async ways(): Promise<{ google: boolean; password: boolean } | Trouble> {
+  clerk(): Promise<BrowserClerk> {
+    return (this.loading ??= this.load().then(
+      (clerk) => {
+        clerk.addListener(({ user }) => {
+          // Undefined: Clerk is just changing from one to the other.
+          if (user === undefined || (user?.id ?? null) === this.user) return;
+          this.user = user?.id ?? null;
+          this.onChange(this.user);
+        });
+        return clerk;
+      },
+      (error: unknown) => {
+        // Something blocks it, or there is no internet. The next time may go better.
+        this.loading = null;
+        throw error;
+      },
+    ));
+  }
+
+  /** Shows the server who you are, for one minute. Null if you aren't signed in. */
+  async proof(): Promise<string | null> {
+    return (await (await this.clerk()).session?.getToken()) ?? null;
+  }
+
+  async signOut(): Promise<void> {
+    const clerk = await this.clerk();
+    const { user } = this;
+    // You have asked for it, so it is no news.
+    this.user = null;
     try {
-      const ways = ((await (await this.ask('GET', '/api/auth/list-accounts')).json()) as { providerId: string }[]).map(({ providerId }) => providerId);
-      return { google: ways.includes('google'), password: ways.includes('credential') };
+      await clerk.signOut(() => {});
     } catch (error) {
-      return troubleOf(error);
-    }
-  }
-
-  /** The page of Google to go to. It comes back to the game by way of the server. */
-  async google(): Promise<{ page: string } | Trouble> {
-    const back = `${location.origin}/api/welcome`;
-    try {
-      const { url } = (await (await this.ask('POST', '/api/auth/sign-in/social', { provider: 'google', callbackURL: back, errorCallbackURL: back })).json()) as { url: string };
-      return { page: url };
-    } catch (error) {
-      return troubleOf(error);
-    }
-  }
-
-  private async send(what: string, body: unknown): Promise<'done' | Trouble> {
-    try {
-      await this.ask('POST', `/api/auth/${what}`, body);
-      return 'done';
-    } catch (error) {
-      return troubleOf(error);
+      this.user = user;
+      throw error;
     }
   }
 }

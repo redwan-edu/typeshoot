@@ -43,7 +43,7 @@ export interface SyncRequest {
 }
 
 export interface SyncReply {
-  user: { id: string; email: string };
+  user: { id: string };
   nickname: string | null;
   /** The nickname that was sent can't be used. */
   nicknameRefused: boolean;

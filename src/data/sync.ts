@@ -9,6 +9,8 @@ export type Status = 'synced' | 'waiting' | 'offline';
 export interface Surroundings {
   storage: Storage;
   ask: Ask;
+  /** Ends the session in this browser. */
+  signOut(): Promise<void>;
   /** The settings as they are now, without those that belong to this computer. */
   readSettings(): Record<string, unknown>;
   /** Newer settings came from another computer. */
@@ -150,7 +152,7 @@ export class Sync {
   leave(): Promise<'done' | Trouble> {
     return this.end(async () => {
       while (this.pending > 0 && this.me.account) await this.exchange(this.me.account.id, await this.around.storage.waiting(BATCH));
-      await this.around.ask('POST', '/api/auth/sign-out', {});
+      await this.around.signOut();
     });
   }
 
@@ -159,6 +161,8 @@ export class Sync {
     return this.end(async () => {
       await this.around.ask('DELETE', '/api/player');
       await this.around.storage.clear();
+      // The session has ended together with the account, so this only tidies up.
+      await this.around.signOut().catch(() => {});
     });
   }
 

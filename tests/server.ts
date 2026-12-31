@@ -1,70 +1,83 @@
-import { PGlite } from '@electric-sql/pglite';
-import { handle, type Database } from '../server/api';
-import type { Door, User } from '../server/door';
-import { applyMigrations } from '../server/migrations.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { getPlatformProxy } from 'wrangler';
+import { handle, type Database, type Row } from '../server/api';
+import type { Door } from '../server/door';
 import type { Run, SyncReply, SyncRequest } from '../src/data/protocol';
 
 const HOME = 'http://localhost';
-/** The part of Neon Auth's tables that the game has to do with. */
-const ACCOUNTS = `
-  create schema neon_auth;
-  create table neon_auth."user" (id uuid primary key default gen_random_uuid(), email text not null unique);
-  create table neon_auth.verification (identifier text not null);`;
+/** As much of D1 as is needed here. Its own types belong to Cloudflare's world and don't get along with the browser's. */
+interface Statement {
+  bind(...values: unknown[]): Statement;
+  all<T>(): Promise<{ results: T[] }>;
+}
+interface D1 {
+  prepare(text: string): Statement;
+  batch<T>(statements: Statement[]): Promise<{ results: T[] }[]>;
+}
 
-/** The real server with a real Postgres in memory. Only the door is a stand-in: who you are is simply written in a cookie. */
+/** The real server with a real D1 in memory. Only the door is a stand-in for Clerk: the proof of who you are is simply your ID. */
 export async function startServer() {
-  const pg = new PGlite();
-  await pg.exec(ACCOUNTS);
-  await applyMigrations({ run: (text: string) => pg.exec(text), rows: async (text: string) => (await pg.query<{ name: string }>(text)).rows });
-  const db: Database = (...queries) => pg.transaction(async (tx) => {
-    const answers = [];
-    for (const [text, values] of queries) answers.push((await tx.query<Record<string, unknown>>(text, values)).rows);
-    return answers;
-  });
-  const known = async (request: Request): Promise<User | null> => {
-    const id = /user=([\w-]+)/.exec(request.headers.get('cookie') ?? '')?.[1];
-    return id ? ((await pg.query<User>('select id, email from neon_auth."user" where id = $1', [id])).rows[0] ?? null) : null;
-  };
+  const { env, dispose } = await getPlatformProxy<{ DB: D1 }>({ persist: false, envFiles: [] });
+  const sql = async <T = Row>(text: string, ...values: unknown[]) => (await env.DB.prepare(text).bind(...values).all<T>()).results;
+  for (const name of readdirSync('server/migrations').sort()) {
+    const text = readFileSync(`server/migrations/${name}`, 'utf8').replace(/--.*$/gm, '');
+    await env.DB.batch(text.split(';').filter((one) => one.trim()).map((one) => env.DB.prepare(one)));
+  }
+  const db: Database = async (...queries) => (await env.DB.batch<Row>(queries.map(([text, values]) => env.DB.prepare(text).bind(...values)))).map(({ results }) => results);
   const door: Door = {
-    admit: async () => new Response(null, { status: 204, headers: { 'set-cookie': 'human=1' } }),
-    passOf: async (request) => (/human=1/.test(request.headers.get('cookie') ?? '') ? 'pass' : null),
-    whoIs: async (request) => ({ user: await known(request), cookies: ['seen=1'] }),
-    account: async (_, path) => {
-      server.passedOn.push(path);
-      return Response.json({ ok: true }, { headers: path === 'sign-out' ? { 'set-cookie': 'user=; Max-Age=0' } : {} });
+    whoIs: async (request) => {
+      const id = /^Bearer (\S+)$/.exec(request.headers.get('authorization') ?? '')?.[1] ?? null;
+      return id && (server.accounts.has(id) || server.proofs.has(id)) ? id : null;
     },
-    welcome: async () => new Response(null, { status: 303, headers: { location: '/?player' } }),
-    farewell: ['user=; Max-Age=0'],
+    exists: async (user) => server.accounts.has(user),
+    close: async (user) => {
+      await server.meanwhile();
+      server.accounts.delete(user);
+    },
   };
+  let made = 0;
   const server = {
-    pg,
-    allowed: { anything: true, account: true },
-    /** What went to Neon Auth. */
-    passedOn: [] as string[],
-    /** Stands in for the browser's own `fetch`, which adds the last three headers by itself. */
-    fetch: (address: string, options: RequestInit = {}, cookie = 'human=1'): Promise<Response> => {
+    sql,
+    dispose,
+    allowed: true,
+    /** Everybody who has an account at Clerk. */
+    accounts: new Set<string>(),
+    /** Proofs that are still good for a minute, though the account is gone. */
+    proofs: new Set<string>(),
+    /** While Clerk deletes an account. */
+    meanwhile: async () => {},
+    /** Stands in for the browser's own `fetch`, which adds the last two headers by itself. */
+    fetch: (address: string, options: RequestInit = {}): Promise<Response> => {
       const request = new Request(new URL(address, HOME), options);
       if (!request.headers.has('origin')) request.headers.set('origin', HOME);
-      request.headers.set('cookie', cookie);
       if (typeof options.body === 'string') request.headers.set('content-length', `${Buffer.byteLength(options.body)}`);
-      return handle(request, { db, door, allow: async (_, what) => server.allowed[what] });
+      return handle(request, { db, door, allow: async () => server.allowed });
     },
-    as: (user: string | null) => (address: string, options: RequestInit = {}) => server.fetch(address, options, `human=1${user ? `; user=${user}` : ''}`),
+    as: (user: string | null) => (address: string, options: RequestInit = {}) => {
+      const headers = new Headers(options.headers);
+      if (user) headers.set('authorization', `Bearer ${user}`);
+      return server.fetch(address, { ...options, headers });
+    },
     sync: (user: string | null, body: SyncRequest = {}) => server.as(user)('/api/sync', { method: 'POST', body: JSON.stringify(body) }),
-    count: async (table: string) => (await pg.query<{ n: number }>(`select count(*)::int as n from ${table}`)).rows[0]!.n,
+    count: async (table: string) => (await sql<{ n: number }>(`select count(*) as n from ${table}`))[0]!.n,
     /** Creates an account and returns its ID. */
-    account: async (email = `${crypto.randomUUID()}@example.com`) => (await pg.query<{ id: string }>('insert into neon_auth."user" (email) values ($1) returning id', [email])).rows[0]!.id,
+    account: () => {
+      const id = `user_${++made}`;
+      server.accounts.add(id);
+      return id;
+    },
     /** Creates an account and a player, and returns the ID of the account. */
     player: async (body: SyncRequest = {}) => {
-      const user = await server.account();
+      const user = server.account();
       const answer = await server.sync(user, body);
       if (!answer.ok) throw new Error(`${answer.status}`);
       return user;
     },
     reset: async () => {
-      server.allowed = { anything: true, account: true };
-      server.passedOn = [];
-      await pg.exec('truncate neon_auth."user", neon_auth.verification cascade');
+      Object.assign(server, { allowed: true, meanwhile: async () => {} });
+      server.accounts.clear();
+      server.proofs.clear();
+      await sql('delete from players');
     },
   };
   return server;

@@ -10,21 +10,18 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p server",
     "test": "vitest run",
-    "migrate": "node server/migrate.mjs",
+    "migrate": "wrangler d1 migrations apply typeshoot --local",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "@clerk/backend": "^3.41.0",
+    "@clerk/shared": "^4.55.0",
     "@fontsource/big-shoulders-stencil": "^6.0.2",
     "@fontsource/chakra-petch": "^6.0.1",
-    "@neon/auth": "^0.10.0",
-    "@neon/config": "^1.20.2",
-    "@neon/env": "^2.2.3",
-    "@neondatabase/serverless": "^1.2.2",
     "obscenity": "^0.4.6",
     "three": "^0.188.0"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.4",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "typescript": "^7.1.2",

@@ -181,7 +181,7 @@ Without an account, your scores and settings never leave your browser. There is 
 
 ## For developers
 
-TypeScript and Three.js in the browser, a small server on Cloudflare Workers, accounts and scores in Postgres at Neon.
+TypeScript and Three.js in the browser, a small server on Cloudflare Workers, scores in its database D1, accounts at [Clerk](https://clerk.com).
 
 ```bash
 npm install
@@ -195,9 +195,10 @@ The game runs without the server; only accounts and leaderboards are missing the
 <details>
 <summary><b>Running accounts and leaderboards too</b></summary>
 
-1. Create a [Neon](https://neon.com) project with Neon Auth, and a [Turnstile](https://www.cloudflare.com/products/turnstile/) widget.
-2. Put `DATABASE_URL`, `NEON_AUTH_BASE_URL`, `COOKIE_SECRET`, `TURNSTILE_SECRET` and `TURNSTILE_HOSTNAMES` into `.env.local`. This file stays on your computer.
-3. `npm run migrate` creates the tables, `npm run server` starts the server at http://localhost:8787.
+1. `npm run migrate` creates a database on your own computer. It needs no account.
+2. Create an application at [Clerk](https://dashboard.clerk.com) with email address, password and Google.
+3. Put its two keys into `.env.local`, as `VITE_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. This file stays on your computer.
+4. `npm run server` starts the server at http://localhost:8787. Leaderboards work without steps 2 and 3, signing in doesn't.
 
 </details>
 

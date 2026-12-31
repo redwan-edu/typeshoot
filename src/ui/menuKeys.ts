@@ -17,7 +17,7 @@ export function step(rows: readonly number[], at: readonly [row: number, column:
 
 export function listenToMenuKeys(screen: HTMLElement): void {
   addEventListener('keydown', (e) => {
-    if (screen.hidden || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (screen.hidden || screen.inert || e.ctrlKey || e.altKey || e.metaKey) return;
     const { target } = e;
     const onInput = target instanceof HTMLInputElement || target instanceof HTMLSelectElement;
     const sideways = e.key === 'ArrowLeft' || e.key === 'ArrowRight';

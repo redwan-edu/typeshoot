@@ -38,7 +38,7 @@ describe('a file', () => {
 
   it('is loaded this way everywhere in the game', () => {
     const own = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.ts') && /\bfetch\(|loadAsync\(/.test(readFileSync(`src/${file}`, 'utf8')));
-    // The other three talk to the server, which has its own way to try again.
-    expect(own.map((file) => file.replaceAll('\\', '/')).sort()).toEqual(['data/files.ts', 'data/human.ts', 'data/server.ts', 'main.ts']);
+    // The other two talk to the server, which has its own way to try again.
+    expect(own.map((file) => file.replaceAll('\\', '/')).sort()).toEqual(['data/files.ts', 'data/server.ts', 'main.ts']);
   });
 });

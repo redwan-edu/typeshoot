@@ -6,7 +6,6 @@ import { Simulation } from './core/simulation';
 import { StateMachine } from './core/state';
 import { Training } from './core/training';
 import { Account } from './data/account';
-import { Human } from './data/human';
 import { takeDown } from './data/record';
 import { talkTo } from './data/server';
 import { openStorage } from './data/storage';
@@ -19,6 +18,8 @@ import { Hud } from './ui/hud';
 import { askForKeyboard, isHandheld } from './ui/noKeyboard';
 import { Screens } from './ui/screens';
 import { showStatus } from './ui/onlineScreens';
+import { AccountLayer } from './ui/accountLayer';
+import { TROUBLE } from './ui/parts';
 import { TitleShow } from './world/titleShow';
 import { graphicsChip, guessQuality, rememberQuality, rememberedQuality } from './world/chip';
 import { View } from './world/view';
@@ -52,12 +53,13 @@ view.onComplete = () => {
 view.onQuality = (quality, tooMuch) => rememberQuality(chip, quality, tooMuch);
 const hud = new Hud();
 let filled = settings.fullScreen;
-// Whoever has just pressed a button on the page of their player.
-const human = new Human(() => document.querySelector('#screen .page [aria-busy="true"]')?.closest('section') ?? null);
-const ask = talkTo((address, options) => fetch(address, options), () => human.prove());
+const account = new Account();
+const accountLayer = new AccountLayer(account, document.getElementById('screen')!);
 const sync = new Sync({
   storage: await openStorage(),
-  ask,
+  // Whoever only plays never meets Clerk, not even to look at the leaderboards.
+  ask: talkTo((address, options) => fetch(address, options), async () => (sync.account || account.awake ? account.proof() : null)),
+  signOut: () => account.signOut(),
   // The graphics quality belongs to this computer, not to you.
   readSettings: () => ({ ...settings, quality: undefined }),
   applySettings: (chosen) => {
@@ -74,9 +76,21 @@ sync.onChange = () => {
   hud.showPlayer(sync.nickname, sync.tag);
 };
 addEventListener('online', () => void sync.sync(true));
+account.onChange = async (user) => {
+  if (user === (sync.account?.id ?? null)) return;
+  accountLayer.close();
+  if (user === null) {
+    await sync.sync(true);
+    if (screens.playerOpen) screens.openPlayer(TROUBLE.out, true);
+    return;
+  }
+  const arrived = await sync.arrive();
+  if (!screens.playerOpen) return;
+  screens.openPlayer(!arrived ? TROUBLE.offline : sync.nickname ? `Welcome back, ${sync.nickname}.` : 'You are in. Choose a nickname to appear on the leaderboards.', !arrived);
+};
 const screens = new Screens({
   settings,
-  online: { sync, account: new Account(ask) },
+  online: { sync, account: accountLayer },
   onContinue: proceed,
   onTeach: () => {
     teach = true;
@@ -170,7 +184,7 @@ const keyboard = listenToKeyboard({
   },
   release: () => machine.current === 'playing' && sim.releaseTarget(),
   pause: () => {
-    if (!screens.closePage()) machine.go(machine.current === 'paused' ? 'playing' : 'paused');
+    if (!accountLayer.close() && !screens.closePage()) machine.go(machine.current === 'paused' ? 'playing' : 'paused');
   },
   // Letters never skip your death: whoever dies is often still typing.
   confirm: () => {
@@ -292,15 +306,8 @@ function frame(now: number): void {
   view.words.panels = hud.panels;
 }
 
-/** Google sends you back to the address /?player, or to /?player=failed. */
-const returned = new URLSearchParams(location.search).get('player');
-if (returned !== null) history.replaceState(null, '', '/');
-
-async function backFromGoogle(worked: boolean): Promise<void> {
-  const arrived = worked && (await sync.arrive());
-  if (machine.current !== 'title' || screens.pageOpen) return;
-  screens.openPlayer(!arrived ? 'Signing in with Google didn’t work. Please try again.' : sync.nickname ? `Welcome back, ${sync.nickname}.` : 'You are in. Choose a nickname to appear on the leaderboards.', !arrived);
-}
+/** Google sends you back to an address that says after its # how it went. Clerk's form understands it. */
+const returned = location.hash.startsWith('#/');
 
 screens.loading(0);
 view
@@ -308,7 +315,7 @@ view
   .then(() => {
     machine.go('title');
     void sync.start(customised);
-    if (returned !== null) void backFromGoogle(returned === '');
+    if (returned) screens.openPlayer('', false, true);
     last = performance.now();
     requestAnimationFrame(frame);
     return view.finish();

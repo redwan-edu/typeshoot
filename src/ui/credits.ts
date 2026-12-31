@@ -56,8 +56,11 @@ export const CREDITS: readonly { readonly title: string; readonly licence: strin
     ],
   },
   {
-    title: 'Software', licence: 'MIT', terms: 'https://github.com/mrdoob/three.js/blob/dev/LICENSE',
-    items: [{ work: 'Three.js', by: 'its authors', from: 'https://threejs.org' }],
+    title: 'Software', licence: 'MIT', terms: 'https://opensource.org/license/mit',
+    items: [
+      { work: 'Three.js', by: 'its authors', from: 'https://threejs.org' },
+      { work: 'Signing in', by: 'Clerk', from: 'https://github.com/clerk/javascript' },
+    ],
   },
 ];
 

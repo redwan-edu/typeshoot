@@ -44,6 +44,7 @@ export class Screens {
   private readonly root = document.getElementById('screen')!;
   /** Settings, leaderboards or your player are open on top of a menu. */
   pageOpen = false;
+  private player: Page | null = null;
   /** Paused in the middle of a run. */
   private running = false;
   /** The run that ends if you go back to the title now. */
@@ -306,8 +307,13 @@ export class Screens {
     else link('Main menu', () => (this.atStake ? this.askToLeave(this.atStake) : this.options.onLeave()));
   }
 
-  openPlayer(message = '', wrong = false): void {
-    showPlayer(this.openPage('Your player'), this.options.online, message, wrong);
+  /** With `enter`, the form for signing in opens at once. */
+  openPlayer(message = '', wrong = false, enter = false): void {
+    this.player = this.openPage('Your player');
+    showPlayer(this.player, this.options.online, message, wrong, enter);
+  }
+  get playerOpen(): boolean {
+    return this.player?.isOpen() ?? false;
   }
 
   /** Empties the screen for something else. It closes again with its button or Escape. */

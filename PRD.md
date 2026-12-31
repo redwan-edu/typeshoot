@@ -1,6 +1,6 @@
 # TypeShoot: Product Requirements Document
 
-**Status:** Draft 13. Phases 1 to 9 approved, phase 10 is built. **The game is online** at https://typeshoot.doddlesoft.workers.dev, hosted at Cloudflare, with the database and accounts at Neon. New, after the first testers: **an introduction you play** (10.2), **spaces count** in the Conductor's sentences (4.2), **a stricter speed** (7.6), **a way back to the main menu** (1.3), **sound that doesn't drop out** (10.3), and **the check against bots only where somebody signs in** (9.6)
+**Status:** Draft 14. Phases 1 to 9 approved, phase 10 is built. **The game is online** at https://typeshoot.doddlesoft.workers.dev, hosted at Cloudflare. **The next version keeps the scores at Cloudflare too, and the accounts at Clerk** (phase 9). Until it is published, both are still at Neon. New, after the first testers: **an introduction you play** (10.2), **spaces count** in the Conductor's sentences (4.2), **a stricter speed** (7.6), **a way back to the main menu** (1.3), **sound that doesn't drop out** (10.3), and **the check against bots only where somebody signs in** (9.6)
 **Platform:** Desktop web browser, physical keyboard required
 **Mode:** Single player
 
@@ -871,22 +871,22 @@ Slow motion never delays or drops your typing.
 
 | Part | Choice |
 |---|---|
-| Database | Neon (hosted Postgres), with a separate copy for trying things out |
-| Accounts | Neon Auth, built on Better Auth |
+| Database | Cloudflare D1, with an empty one of its own on your computer for trying things out |
+| Accounts | Clerk. Cloudflare has no product for the accounts of players |
 | Game and API | One Cloudflare Worker. It hands out the game's files and answers its questions, under one address |
-| Bot protection | Cloudflare Turnstile |
+| Bot protection | Cloudflare Turnstile, built into Clerk's form |
 | Saving on your computer | The browser's built-in database (IndexedDB) |
-| While building **[Added]** | The same Worker on your own computer, with the copy of the database: `npm run build`, then `npm run server` |
+| While building **[Added]** | The same Worker on your own computer, with its own database: `npm run migrate` once, `npm run build`, then `npm run server` |
 
-The game never talks to the database or to Neon Auth directly. Everything goes through the API, so passwords for the database never reach the player's browser.
+The game never talks to the database directly. Everything goes through the API, and the database has no password at all: only the Worker can reach it. Signing in happens in Clerk's own form, so a player's password never passes through the game.
 
 ### 9.2 Players and accounts [Changed]
 
 - **Playing needs no account.** Runs and personal bests stay in the browser.
 - **To join the leaderboards you sign in,** with Google or with email and password. The runs already played in that browser come along.
 - A new email address is confirmed with a code of six digits before the account works.
-- **Your player** shows only what is needed: nickname, account (sign out here, or on all other devices), password, and deleting the account.
-- **Forgotten password:** a code by email, then a new password. This also gives a password to somebody who only used Google so far. A new password signs you out everywhere else.
+- **Your player** shows only what is needed: nickname, account and deleting the account. **Manage account** opens Clerk's page for email address, password, Google, and the devices you are signed in on.
+- **Forgotten password:** a code by email, then a new password. You can choose to sign out everywhere else with it.
 - Signing out sends what is still waiting first, then clears the scores from that browser, so the next person starts fresh.
 - Nicknames are 3 to 16 characters and filtered for offensive words.
 - The transfer code is gone. The account does its job.
@@ -898,9 +898,9 @@ The game never talks to the database or to Neon Auth directly. Everything goes t
 | **players** | ID, the account it belongs to, nickname, date created |
 | **runs** | ID, player, score, kills, WPM, accuracy, best combo, level reached, duration, difficulty, missed letters, game version, date |
 | **settings** | Player, chosen settings, last updated |
-| **neon_auth** | Accounts and sign-ins, kept by Neon Auth: email address, name and picture from Google if you used it, encrypted password |
+| **bests** | Player, difficulty, week or all time, the run it comes from. Written together with the run, so a leaderboard reads 100 rows and not every run there is |
 
-Personal bests and leaderboards are calculated from **runs**, so they can't disagree with it.
+Clerk keeps the accounts and sign-ins: email address, name and picture from Google if you used it, encrypted password.
 
 ### 9.4 How sync works
 
@@ -924,11 +924,11 @@ A small icon in the menu shows **Synced**, **Waiting** or **Offline**, once you 
 ### 9.6 Security and privacy
 
 - The server rejects impossible results, such as a score too high for the kills or time
-- Limits on how often one player can submit, and stricter ones for signing in
-- **Turnstile guards the accounts and nothing else [Changed].** It checks that a person is here when somebody signs in, creates an account or changes a password, mostly without anybody noticing. If it wants a tick, it appears right below the button you pressed and says why, and nothing happens before you did it. Whoever only plays, or reads the leaderboards, never loads it. The server asks Cloudflare whether the proof is real, accepts each one only once, and remembers it for 12 hours
-- Signing in works with cookies that no script can read, and only from the game's own address
-- The published game tells browsers to run nothing but its own code and Turnstile. The few lines inside the page itself only run because their fingerprint is on that list
-- Backups through the database provider
+- Limits on how often one player can submit. Clerk has its own for signing in
+- **Turnstile guards the accounts and nothing else [Changed].** It is part of Clerk's form, mostly without anybody noticing. Whoever only plays, or reads the leaderboards, never loads Clerk or Turnstile
+- Every question about your account carries a signed proof from Clerk of who you are. It is good for one minute, and only from the game's own address
+- The published game tells browsers to run nothing but its own code, Clerk's form and Turnstile. The few lines inside the page itself only run because their fingerprint is on that list
+- The database can be set back to any minute of the last 7 days
 - **Delete account** removes the account, nickname, runs and settings
 - A page about [what is stored](public/privacy.html)
 
@@ -938,7 +938,7 @@ A small icon in the menu shows **Synced**, **Waiting** or **Offline**, once you 
 
 - **Speed and accuracy are worked out on the server** from the letters typed, so nobody can simply claim them.
 - **The limits for a believable score come from the game's own rules.** A test plays 45 runs with five kinds of typists, from beginner to 260 words per minute without a mistake, and all of them have to be accepted.
-- **Limits:** 100 requests a minute from one address, 20 a minute for signing in and everything else about the account, and 400 runs a day for one player. Runs above that stay on the computer and are sent later.
+- **Limits:** 100 requests a minute from one address, and 400 runs a day for one player. Runs above that stay on the computer and are sent later.
 - **Graphics quality is not synced.** It belongs to the computer. All other settings move with you.
 - **Failed attempts repeat** after 10 seconds, then with longer and longer pauses of up to 5 minutes, and at once when the connection returns.
 - **Results from before this phase** stay as personal bests in the browser they were made in. They have no run behind them, so they can't go online.
@@ -950,11 +950,11 @@ A small icon in the menu shows **Synced**, **Waiting** or **Offline**, once you 
 
 | Step | Command |
 |---|---|
-| Change the tables of the copy for trying things out | `npm run migrate` |
-| Change the tables of the published game | `npm run migrate production` |
+| Change the tables on your own computer | `npm run migrate` |
+| Change the tables of the published game | `npx wrangler d1 migrations apply typeshoot --remote` |
 | Publish the game | `npm run deploy` |
 
-Secrets are stored at Cloudflare, never in the project. `.env.local` holds only those of the copy, and Git ignores it.
+Secrets are stored at Cloudflare, never in the project. `.env.local` holds only those for trying things out, and Git ignores it. The publishable key of the published game is no secret and stands in `src/data/account.ts`. The address in it also has to be in `public/_headers`; a test watches over that.
 
 ### Done when
 
@@ -963,12 +963,14 @@ Secrets are stored at Cloudflare, never in the project. `.env.local` holds only 
 - [x] Signing in restores progress in a different browser
 - [x] Fake or impossible scores are rejected in tests
 - [x] No secret keys appear in the published game files
-- [x] The same works with the real database at Neon and the server at Cloudflare: signed in with Google and with an email code on the published game, and the run arrived
+- [x] With the scores in D1 and Clerk's own form: new account, code, password, forgotten password, Google, signing out and deleting, tried on this computer against a stand-in for Clerk's server
+- [ ] The same on the published game, with a real Clerk application
 
 Still open, needs you:
 
-- [ ] Your own Google sign-in (an OAuth client from Google). Until then Neon's shared one is used, which is meant for development
-- [ ] Your own mail service. Until then Neon's shared one sends the codes, which is slower and lands in spam more often
+- [ ] A domain of your own for the game. Clerk needs it for a published game
+- [ ] Your own Google sign-in (an OAuth client from Google). Clerk needs that for a published game too
+- [ ] Moving the players and runs from Neon, on the day of the change
 - [ ] An address for questions on the privacy page
 
 ---
